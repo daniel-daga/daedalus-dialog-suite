@@ -170,3 +170,4 @@
 - #574: Renaming a choice target that has an overload is refused, and the refused name is put back
 - #575: Closing a world no longer loses a queued save, and a slow request no longer times out the save behind it
 - #576: A parser worker whose reply finds its channel closed no longer crashes
+- #583: The script index and world workers no longer crash when a reply finds their channel closed

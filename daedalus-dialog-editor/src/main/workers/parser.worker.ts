@@ -3,6 +3,7 @@ import type { SemanticModel } from 'daedalus-parser/semantic-model';
 import { extractNpcDefinition, applyNpcEdits, type NpcEdit } from 'daedalus-parser/npc-definition';
 
 import DaedalusParser from 'daedalus-parser';
+import { replyOverIpc } from './ipcReply';
 import { CodeGeneratorService } from '../services/CodeGeneratorService';
 import { ValidationService } from '../services/ValidationService';
 import type {
@@ -143,48 +144,24 @@ export function handleParserRequest(message: ParserRequest): unknown {
   return plainModel(parseModel(sourceCode));
 }
 
-/**
- * Send one reply, settled by the channel rather than by the call returning.
- *
- * Two different failures, and a bare `send(...)` caught only the first:
- * structured clone throws synchronously inside `process.send` for a value it
- * cannot serialise (#571); a send on a channel that has already closed does
- * not throw at all, but — with no callback — emits `'error'` on `process`
- * on the next tick, which with no listener is an uncaught exception that ends
- * the worker (#576). The callback turns the second into a rejection too, so
- * both land in the request's own chain below.
- */
-function reply(message: { id: string; result?: unknown; error?: string }): Promise<void> {
-  return new Promise((resolve, reject) => {
-    send!(message, undefined, undefined, (error: Error | null) => {
-      if (error) reject(error);
-      else resolve();
-    });
-  });
-}
-
 if (send) {
   process.on('message', (message: ParserRequest) => {
     // One request per worker at a time (ParserService dispatches to idle
     // workers only), so awaiting `validate` here cannot interleave answers.
-    Promise.resolve()
+    const failed = (error: unknown) => ({
+      id: message.id,
+      error: error instanceof Error ? error.message : 'Unknown worker error',
+    });
+    void Promise.resolve()
       .then(() => handleParserRequest(message))
-      // `reply` is inside the chain the `catch` covers: an unserialisable
-      // result is this request's error, not a reason for the worker to die.
-      .then((result) => reply({ id: message.id, result }))
-      .catch((error: unknown) => {
-        console.error('[Worker] Error during request:', error);
-        return reply({
-          id: message.id,
-          error: error instanceof Error ? error.message : 'Unknown worker error'
-        });
-      })
-      // No reply could be sent at all — the channel is gone, or even the error
-      // would not serialise. The parent settles the request from the worker's
-      // exit or its own timeout; an unhandled rejection or an uncaught
-      // `'error'` here would only turn a lost reply into a crashed worker.
-      .catch((error: unknown) => {
-        console.error('[Worker] Could not send a reply:', error);
-      });
+      .then(
+        // An unserialisable result is this request's error, not a reason for
+        // the worker to die (#571); `replyOverIpc` answers with it.
+        (result) => replyOverIpc(send, { id: message.id, result }, failed),
+        (error: unknown) => {
+          console.error('[Worker] Error during request:', error);
+          return replyOverIpc(send, failed(error), failed);
+        },
+      );
   });
 }

@@ -1,4 +1,5 @@
 import * as zenkit from 'zenkit-node';
+import { notifyOverIpc, replyOverIpc } from './ipcReply';
 import {
   applyOps,
   buildDecalBillboards,
@@ -131,8 +132,8 @@ const send = process.send?.bind(process);
 const timings: Record<string, number> = {};
 let currentRequestId: string | null = null;
 function phase<T>(name: string, run: () => T): T {
-  if (currentRequestId !== null) {
-    send?.({ id: currentRequestId, type: 'phase', phase: name });
+  if (send && currentRequestId !== null) {
+    notifyOverIpc(send, { id: currentRequestId, type: 'phase', phase: name });
   }
   const started = Date.now();
   const value = run();
@@ -536,19 +537,26 @@ function close(): { result: null; transfer: ArrayBuffer[] } {
 
 if (send) {
   process.on('message', (message: WorldWorkerRequest) => {
+    const failed = (error: unknown) => ({
+      id: message.id,
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    });
     currentRequestId = message.id;
+    let answer: unknown;
     try {
-      const { result } = run(message);
-      send({ id: message.id, ok: true, result });
+      answer = { id: message.id, ok: true, result: run(message).result };
     } catch (error) {
-      send({
-        id: message.id,
-        ok: false,
-        error: error instanceof Error ? error.message : String(error),
-      });
+      answer = failed(error);
     } finally {
       currentRequestId = null;
     }
+    // Through `replyOverIpc`, never a bare `send` (#583): a result that will
+    // not clone is answered with the error, and a closed channel is logged
+    // rather than left to end the worker as an uncaught `'error'`. Replies
+    // leave in request order, a clone failure's error reply included — see
+    // `sendOverIpc`.
+    void replyOverIpc(send, answer, failed);
   });
 }
 

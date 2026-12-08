@@ -190,10 +190,13 @@ What the boundary costs and what it required:
   clone throws synchronously inside `process.send` for a value it cannot
   serialise (#571); a send on a channel that has closed does not throw, but
   without a callback emits `'error'` on `process` — an uncaught exception that
-  ends the child (#576). `parser.worker` sends with a callback and answers the
-  first with an `{ id, error }` reply; `parserWorkerSend.fork.test.ts` drives
-  both through a real fork (`tsx`-loaded, with one harness seam). The metadata
-  and zenkit workers still send bare (#583).
+  ends the child (#576). All three workers answer through
+  `src/main/workers/ipcReply.ts` (#583): it sends with a callback, answers a
+  clone failure with an `{ id, error }` reply in the same turn — so it still
+  leaves before the next request's answer — and logs a reply no channel will
+  take. `parserWorkerSend.fork.test.ts` and `workerReplies.fork.test.ts` drive
+  both failures through a real fork (`tsx`-loaded; the zenkit harness stands
+  in for the addon, so no native build is needed).
 - **`--max-old-space-size=512`** replaces `resourceLimits`. Runaway memory now
   aborts the child rather than raising a catchable `ERR_WORKER_OUT_OF_MEMORY`;
   an abort is a death like any other.
