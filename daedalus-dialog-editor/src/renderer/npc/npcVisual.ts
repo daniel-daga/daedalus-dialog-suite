@@ -1,6 +1,7 @@
 import type { NpcDefinition, NpcCallStatement, NpcEdit, NpcStatement } from '../../shared/types';
-import type { NpcBodyRequest } from '../../shared/worldTypes';
+import type { NpcBodyRequest, NpcWeapon } from '../../shared/worldTypes';
 import { itemVisualOfSource } from '../world/itemVisuals';
+import { itemFlagSet } from './npcItemCategories';
 
 // What the NPC preview draws, read from the NPC's own statements
 // (docs/plans/npc-editor.md §4). Pure: no React, no IPC, no assets.
@@ -151,16 +152,28 @@ function expandHelpers(npc: NpcDefinition, int: (expr: string | undefined) => nu
 }
 
 /**
+ * Where the engine sheathes an equipped weapon (#536): the two-handed flags
+ * take `ZS_LONGSWORD` over `ZS_SWORD`, the crossbow flag `ZS_CROSSBOW` over
+ * `ZS_BOW`. Which flag picks the slot is the engine's `EquipWeapon`, read from
+ * its node names; the slots themselves are in the retail `HUMANS.MDH`.
+ */
+const WEAPON_KINDS = {
+  melee: { flags: ['ITEM_2HD_SWD', 'ITEM_2HD_AXE'], flagged: 'ZS_LONGSWORD', plain: 'ZS_SWORD', assumed: 'one-handed' },
+  ranged: { flags: ['ITEM_CROSSBOW'], flagged: 'ZS_CROSSBOW', plain: 'ZS_BOW', assumed: 'as a bow' },
+} as const;
+
+/**
  * What the worker assembles for `visual`. An armour item's `visual_change`
  * replaces the naked body mesh, as it does in the engine; `itemSource` answers
  * an item instance's source text, or undefined when the project has none.
- * `weapon` is the melee weapon the form has selected — the item's own `visual`,
- * hung in the preview's hand (#426).
+ * `weapons` are the melee and ranged weapons the form has selected — each
+ * item's own `visual`, on the sheath slot its `flags` name (#426, #536).
  */
 export function npcBodyRequest(
   visual: NpcVisual,
   itemSource: (instance: string) => string | undefined,
-  weapon = '',
+  weapons: { melee?: string; ranged?: string } = {},
+  lookup: (name: string) => number | undefined = () => undefined,
 ): { request: NpcBodyRequest; notes: string[] } {
   const notes = [...visual.notes];
   let body = visual.bodyMesh;
@@ -171,14 +184,20 @@ export function npcBodyRequest(
     else if (change === null) notes.push(`Armour ${visual.armor} has no visual_change, so it is not drawn`);
     else body = change[1];
   }
-  let weaponVisual: string | undefined;
-  const held = weapon.trim();
-  if (held !== '') {
+  const equipped: NpcWeapon[] = [];
+  for (const kind of ['melee', 'ranged'] as const) {
+    const held = (weapons[kind] ?? '').trim();
+    if (held === '') continue;
     const source = itemSource(held);
     const resolved = source === undefined ? null : itemVisualOfSource(source);
     if (source === undefined) notes.push(`Weapon ${held} is not an item the project defines, so it is not drawn`);
     else if (resolved === null) notes.push(`Weapon ${held} has no visual, so it is not drawn`);
-    else weaponVisual = resolved;
+    else {
+      const { flags, flagged, plain, assumed } = WEAPON_KINDS[kind];
+      const set = itemFlagSet(source, 'flags', flags, lookup);
+      if (set === undefined) notes.push(`Weapon ${held} has flags this cannot read, so it is drawn ${assumed}`);
+      equipped.push({ visual: resolved, slot: set === true ? flagged : plain });
+    }
   }
   return {
     request: {
@@ -190,7 +209,7 @@ export function npcBodyRequest(
       headTexture: visual.headTexture,
       teethTexture: visual.teethTexture,
       scale: visual.scale,
-      weapon: weaponVisual,
+      weapons: equipped.length > 0 ? equipped : undefined,
     },
     notes,
   };

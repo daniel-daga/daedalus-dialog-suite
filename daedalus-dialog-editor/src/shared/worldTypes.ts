@@ -4,18 +4,18 @@
 // boundary needs — the request/response envelope and the summary.
 
 import type {
-  AssetCatalog, DecalGroup, DecalScene, DrawGroup, InstancedVisual, NpcBodyRequest, NpcBodyScene, PortalFinding,
-  VisualScene, VobFolders, VobIndex, WaynetPayload, WorldOp,
+  AssetCatalog, DecalGroup, DecalScene, DrawGroup, InstancedVisual, NpcBodyRequest, NpcBodyScene, NpcWeapon,
+  NpcWeaponSlot, PortalFinding, VisualScene, VobFolders, VobIndex, WaynetPayload, WorldOp,
 } from 'zen-world';
 
 export type {
-  AssetCatalog, DecalGroup, DecalScene, DrawGroup, InstancedVisual, NpcBodyRequest, NpcBodyScene, PortalFinding,
-  VisualScene, VobFolders, VobIndex, WaynetPayload, WorldOp,
+  AssetCatalog, DecalGroup, DecalScene, DrawGroup, InstancedVisual, NpcBodyRequest, NpcBodyScene, NpcWeapon,
+  NpcWeaponSlot, PortalFinding, VisualScene, VobFolders, VobIndex, WaynetPayload, WorldOp,
 };
 
 // Values, not types, so they are re-exported as values: the overlay and the
 // Problems scan read them at runtime.
-export { WAYNET_FLAG_FREE_POINT, WAYNET_FLAG_UNDER_WATER } from 'zen-world';
+export { NPC_WEAPON_SLOTS, WAYNET_FLAG_FREE_POINT, WAYNET_FLAG_UNDER_WATER } from 'zen-world';
 
 export type GameVersion = 'g1' | 'g2';
 

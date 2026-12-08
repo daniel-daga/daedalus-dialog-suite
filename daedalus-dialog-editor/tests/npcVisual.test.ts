@@ -157,8 +157,17 @@ describe('npcBodyRequest', () => {
     ITAR_BROKEN: 'INSTANCE ITAR_Broken (C_Item)\n{\n\tvisual = "ItAr_Broken.3ds";\n};',
     ITMW_SWORD: 'INSTANCE ITMW_1H_SWORD_01 (C_Item)\n{\n\tvisual = "ItMw_1h_Sword_01.3DS";\n};',
     ITMW_BROKEN: 'INSTANCE ITMW_Broken (C_Item)\n{\n\tmainflag = ITEM_KAT_NF;\n};',
+    ITMW_AXE: 'INSTANCE ItMw_2H_Axe (C_Item)\n{\n\tmainflag = ITEM_KAT_NF;\n\tflags = ITEM_2HD_AXE;\n\tvisual = "ItMw_2H_Axe_01.3DS";\n};',
+    ITMW_NUMERIC: 'INSTANCE ItMw_Numeric (C_Item)\n{\n\tmainflag = ITEM_KAT_NF;\n\tflags = 65536;\n\tvisual = "ItMw_N.3DS";\n};',
+    ITMW_MODFLAG: 'INSTANCE ItMw_Mod (C_Item)\n{\n\tflags = ITEM_MOD_FLAG;\n\tvisual = "ItMw_M.3DS";\n};',
+    ITRW_BOW: 'INSTANCE ItRw_Bow_L_01 (C_Item)\n{\n\tmainflag = ITEM_KAT_FF;\n\tflags = ITEM_BOW;\n\tvisual = "ItRw_Bow_L_01.mms";\n};',
+    ITRW_XBOW: 'INSTANCE ItRw_Crossbow_L_01 (C_Item)\n{\n\tmainflag = ITEM_KAT_FF;\n\tflags = ITEM_CROSSBOW;\n\tvisual = "ItRw_Crossbow_L_01.mms";\n};',
   };
   const itemSource = (name: string) => ITEMS[name.toUpperCase()];
+  const FLAGS: Record<string, number> = {
+    ITEM_2HD_SWD: 1 << 16, ITEM_2HD_AXE: 1 << 17, ITEM_BOW: 1 << 19, ITEM_CROSSBOW: 1 << 20,
+  };
+  const lookup = (name: string) => FLAGS[name.toUpperCase()];
 
   it('draws the armour mesh in place of the naked body, as the engine does', () => {
     expect(npcBodyRequest(VISUAL, itemSource)).toEqual({
@@ -184,15 +193,33 @@ describe('npcBodyRequest', () => {
   });
 
 
-  it('asks for the selected weapon as its item visual, and says why when it cannot', () => {
-    expect(npcBodyRequest({ ...VISUAL, armor: null }, itemSource, 'ITMW_SWORD').request.weapon)
-      .toBe('ItMw_1h_Sword_01.3DS');
-    expect(npcBodyRequest({ ...VISUAL, armor: null }, itemSource, '').request.weapon).toBeUndefined();
-    expect(npcBodyRequest({ ...VISUAL, armor: null }, itemSource, 'ITMW_BROKEN')).toMatchObject({
+  const armed = (melee: string, ranged = '') =>
+    npcBodyRequest({ ...VISUAL, armor: null }, itemSource, { melee, ranged }, lookup);
+
+  it('asks for each equipped weapon by its item visual, on the slot its flags name (#536)', () => {
+    expect(armed('ITMW_SWORD', 'ITRW_BOW').request.weapons).toEqual([
+      { visual: 'ItMw_1h_Sword_01.3DS', slot: 'ZS_SWORD' },
+      { visual: 'ItRw_Bow_L_01.mms', slot: 'ZS_BOW' },
+    ]);
+    expect(armed('ITMW_AXE', 'ITRW_XBOW').request.weapons).toEqual([
+      { visual: 'ItMw_2H_Axe_01.3DS', slot: 'ZS_LONGSWORD' },
+      { visual: 'ItRw_Crossbow_L_01.mms', slot: 'ZS_CROSSBOW' },
+    ]);
+    // A flag written as a number is still the engine's bit.
+    expect(armed('ITMW_NUMERIC').request.weapons).toEqual([{ visual: 'ItMw_N.3DS', slot: 'ZS_LONGSWORD' }]);
+    expect(armed('').request.weapons).toBeUndefined();
+  });
+
+  it('says why a weapon is not drawn, or where it was drawn on an assumption', () => {
+    expect(armed('ITMW_BROKEN')).toMatchObject({
       notes: ['Weapon ITMW_BROKEN has no visual, so it is not drawn'],
     });
-    expect(npcBodyRequest({ ...VISUAL, armor: null }, itemSource, 'ITMW_Mod').notes)
+    expect(armed('ITMW_Mod').notes)
       .toEqual(['Weapon ITMW_Mod is not an item the project defines, so it is not drawn']);
+    expect(armed('ITMW_MODFLAG')).toMatchObject({
+      request: { weapons: [{ visual: 'ItMw_M.3DS', slot: 'ZS_SWORD' }] },
+      notes: ['Weapon ITMW_MODFLAG has flags this cannot read, so it is drawn one-handed'],
+    });
   });
 
   it('keeps the notes the visual already carries', () => {

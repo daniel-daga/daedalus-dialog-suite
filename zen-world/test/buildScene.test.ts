@@ -253,35 +253,67 @@ describe('zen-world/scene — buildNpcBody', () => {
     expect(scene.bounds[4]).toBeCloseTo(161);
   });
 
-  test('hangs the weapon on BIP01 R HAND, scaled with the NPC', () => {
-    const HAND_AT = [1, 0, 0, 60, 0, 1, 0, 100, 0, 0, 1, 0, 0, 0, 0, 1];
-    const b = npcBinding(
-      { ...MESHES, 'ITMW_1H_SWORD_01.3DS': [chunk('ITMW_1H_SWORD_V0.TGA')] },
-      [{ name: 'BIP01 HEAD', transform: HEAD_AT }, { name: 'BIP01 R HAND', transform: HAND_AT }],
-    );
-    const scene = buildNpcBody(b, VFS, { ...REQUEST, weapon: 'ItMw_1h_Sword_01.3DS' })!;
+  // The engine's item slots (#536): retail HUMANS.MDH carries ZS_SWORD,
+  // ZS_LONGSWORD, ZS_BOW and ZS_CROSSBOW; an armour's own hierarchy does not.
+  const SWORD_AT = [1, 0, 0, -17, 0, 1, 0, 106, 0, 0, 1, 0, 0, 0, 0, 1];
+  const BOW_AT = [1, 0, 0, 0, 0, 1, 0, 124, 0, 0, 1, -12, 0, 0, 0, 1];
+  const HAND_AT = [1, 0, 0, 60, 0, 1, 0, 100, 0, 0, 1, 0, 0, 0, 0, 1];
+  const ARMED = {
+    ...MESHES,
+    'ITMW_1H_SWORD_01.3DS': [chunk('ITMW_1H_SWORD_V0.TGA')],
+    'ITRW_BOW_L_01.MMS': [chunk('ITRW_BOW_V0.TGA')],
+  };
+  const SLOTS = [
+    { name: 'BIP01 HEAD', transform: HEAD_AT }, { name: 'BIP01 R HAND', transform: HAND_AT },
+    { name: 'ZS_SWORD', transform: SWORD_AT }, { name: 'ZS_BOW', transform: BOW_AT },
+  ];
+  const vertexOf = (scene: { groups: Array<{ texture: string; positions: ArrayBuffer }> }, texture: string) =>
+    Array.from(new Float32Array(scene.groups.find((group) => group.texture === texture)!.positions).slice(6, 9));
 
-    expect(texturesOf(scene)).toContain('ITMW_1H_SWORD_V0.TGA');
-    const sword = scene.groups.find((group) => group.texture === 'ITMW_1H_SWORD_V0.TGA')!;
-    const positions = new Float32Array(sword.positions);
-    // The weapon chunk's vertex (0, 1, 0) lands at the hand, not at the origin.
-    expect(positions[6]).toBeCloseTo(60);
-    expect(positions[7]).toBeCloseTo(101);
+  test('sheathes each weapon on the slot its kind names, scaled with the NPC', () => {
+    const b = npcBinding(ARMED, SLOTS);
+    const scene = buildNpcBody(b, VFS, {
+      ...REQUEST,
+      weapons: [
+        { visual: 'ItMw_1h_Sword_01.3DS', slot: 'ZS_SWORD' },
+        { visual: 'ItRw_Bow_L_01.mms', slot: 'ZS_BOW' },
+      ],
+    })!;
+
+    // Each chunk's vertex (0, 1, 0) lands at its slot, not in the hand.
+    expect(vertexOf(scene, 'ITMW_1H_SWORD_V0.TGA')).toEqual([-17, 107, 0]);
+    expect(vertexOf(scene, 'ITRW_BOW_V0.TGA')).toEqual([0, 125, -12]);
     expect(scene.missing).toEqual([]);
 
-    const wide = buildNpcBody(b, VFS, { ...REQUEST, weapon: 'ItMw_1h_Sword_01.3DS', scale: [2, 1, 1] })!;
-    const wideSword = wide.groups.find((group) => group.texture === 'ITMW_1H_SWORD_V0.TGA')!;
-    expect(new Float32Array(wideSword.positions)[6]).toBeCloseTo(120);
+    const wide = buildNpcBody(b, VFS, {
+      ...REQUEST, scale: [2, 1, 1], weapons: [{ visual: 'ItMw_1h_Sword_01.3DS', slot: 'ZS_SWORD' }],
+    })!;
+    expect(vertexOf(wide, 'ITMW_1H_SWORD_V0.TGA')[0]).toBeCloseTo(-34);
   });
 
-  test('draws the body alone, and says why, when the weapon cannot be placed', () => {
-    const meshes = { ...MESHES, 'ITMW_1H_SWORD_01.3DS': [chunk('ITMW_1H_SWORD_V0.TGA')] };
-    const noHand = buildNpcBody(npcBinding(meshes), VFS, { ...REQUEST, weapon: 'ItMw_1h_Sword_01.3DS' })!;
-    expect(noHand.missing).toEqual(['HUMANS.MDS has no BIP01 R HAND node to hang the weapon on']);
+  test("finds the slot on the model's hierarchy when the armour's own has none", () => {
+    const b = npcBinding(
+      { ...ARMED, 'ARMOR_VLK_H.ASC': [chunk('ARMOR_V0.TGA')] },
+      SLOTS, [{ name: 'BIP01 HEAD', transform: HEAD_AT }],
+    );
+    const scene = buildNpcBody(b, VFS, {
+      ...REQUEST, body: 'Armor_Vlk_H.asc', weapons: [{ visual: 'ItMw_1h_Sword_01.3DS', slot: 'ZS_SWORD' }],
+    })!;
+    expect(vertexOf(scene, 'ITMW_1H_SWORD_V0.TGA')).toEqual([-17, 107, 0]);
+    expect(scene.missing).toEqual([]);
+  });
 
-    const noMesh = buildNpcBody(
-      npcBinding(MESHES, [{ name: 'BIP01 HEAD', transform: HEAD_AT }, { name: 'BIP01 R HAND', transform: HEAD_AT }]),
-      VFS, { ...REQUEST, weapon: 'ItMw_1h_Sword_01.3DS' })!;
+  test('leaves a weapon off, and says why, rather than guessing a place for it', () => {
+    // No ZS_LONGSWORD: the weapon is not moved to the hand instead.
+    const noSlot = buildNpcBody(npcBinding(ARMED, SLOTS), VFS, {
+      ...REQUEST, weapons: [{ visual: 'ItMw_1h_Sword_01.3DS', slot: 'ZS_LONGSWORD' }],
+    })!;
+    expect(noSlot.missing).toEqual(['HUMANS.MDS has no ZS_LONGSWORD node to hang ItMw_1h_Sword_01.3DS on']);
+    expect(texturesOf(noSlot)).not.toContain('ITMW_1H_SWORD_V0.TGA');
+
+    const noMesh = buildNpcBody(npcBinding(MESHES, SLOTS), VFS, {
+      ...REQUEST, weapons: [{ visual: 'ItMw_1h_Sword_01.3DS', slot: 'ZS_SWORD' }],
+    })!;
     expect(noMesh.missing).toEqual(['Weapon mesh ItMw_1h_Sword_01.3DS did not resolve']);
   });
 

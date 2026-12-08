@@ -13,6 +13,7 @@ import {
 } from 'zen-world';
 
 import type { NpcBodyRequest, VisualsRequest, WorldOp } from '../shared/worldTypes';
+import { NPC_WEAPON_SLOTS } from '../shared/worldTypes';
 import type { NpcEdit } from 'daedalus-parser/npc-definition';
 import type {
   CodeGenerationSettings, RoutineArgIndex, SemanticModel, ValidationOptions,
@@ -441,8 +442,20 @@ export function assertNpcBodyRequest(request: unknown): asserts request is NpcBo
   if (request.fatness !== undefined && (typeof request.fatness !== 'number' || !Number.isFinite(request.fatness))) {
     throw new Error('Invalid NPC body fatness: expected a finite number');
   }
-  if (request.weapon !== undefined && (typeof request.weapon !== 'string' || request.weapon.trim() === '')) {
-    throw new Error('Invalid NPC body weapon: expected a non-empty string');
+  if (request.weapons !== undefined) {
+    // One per slot at most: an NPC sheathes a melee and a ranged weapon.
+    if (!Array.isArray(request.weapons) || request.weapons.length > NPC_WEAPON_SLOTS.length) {
+      throw new Error(`Invalid NPC body weapons: expected an array of at most ${NPC_WEAPON_SLOTS.length}`);
+    }
+    for (const weapon of request.weapons as unknown[]) {
+      const { visual, slot } = (weapon ?? {}) as { visual?: unknown; slot?: unknown };
+      if (typeof visual !== 'string' || visual.trim() === '') {
+        throw new Error('Invalid NPC body weapon: expected a non-empty visual');
+      }
+      if (!(NPC_WEAPON_SLOTS as readonly unknown[]).includes(slot)) {
+        throw new Error(`Invalid NPC body weapon slot: expected one of ${NPC_WEAPON_SLOTS.join(', ')}`);
+      }
+    }
   }
   if (request.animationPhase !== undefined && (typeof request.animationPhase !== 'number' || !Number.isFinite(request.animationPhase) || request.animationPhase < 0 || request.animationPhase > 1)) {
     throw new Error('Invalid NPC body animation phase: expected a number from 0 to 1');

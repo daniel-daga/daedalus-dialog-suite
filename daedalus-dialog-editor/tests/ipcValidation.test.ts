@@ -512,7 +512,9 @@ describe('assertNpcBodyRequest', () => {
 
   it('accepts what resolveNpcVisual produces', () => {
     expect(() => assertNpcBodyRequest(GOOD)).not.toThrow();
-    expect(() => assertNpcBodyRequest({ ...GOOD, weapon: 'ItMw_1h_Sword_01.3DS' })).not.toThrow();
+    expect(() => assertNpcBodyRequest({
+      ...GOOD, weapons: [{ visual: 'ItMw_1h_Sword_01.3DS', slot: 'ZS_SWORD' }, { visual: 'ItRw_Bow_L_01.mms', slot: 'ZS_BOW' }],
+    })).not.toThrow();
   });
 
   it('rejects an empty name, a non-integer variant and a scale that is not three finite numbers', () => {
@@ -523,8 +525,12 @@ describe('assertNpcBodyRequest', () => {
     expect(() => assertNpcBodyRequest({ ...GOOD, scale: [1, 1] })).toThrow(/scale/);
     expect(() => assertNpcBodyRequest({ ...GOOD, scale: [1, 1, Infinity] })).toThrow(/scale/);
     expect(() => assertNpcBodyRequest({ ...GOOD, fatness: Infinity })).toThrow(/fatness/);
-    expect(() => assertNpcBodyRequest({ ...GOOD, weapon: '' })).toThrow(/weapon/);
-    expect(() => assertNpcBodyRequest({ ...GOOD, weapon: 7 })).toThrow(/weapon/);
+    expect(() => assertNpcBodyRequest({ ...GOOD, weapons: 'ItMw.3DS' })).toThrow(/weapons/);
+    expect(() => assertNpcBodyRequest({ ...GOOD, weapons: [{ visual: '', slot: 'ZS_SWORD' }] })).toThrow(/weapon/);
+    expect(() => assertNpcBodyRequest({ ...GOOD, weapons: [{ visual: 'ItMw.3DS', slot: 'BIP01 R HAND' }] })).toThrow(/slot/);
+    expect(() => assertNpcBodyRequest({
+      ...GOOD, weapons: Array.from({ length: 5 }, () => ({ visual: 'ItMw.3DS', slot: 'ZS_SWORD' })),
+    })).toThrow(/weapons/);
     expect(() => assertNpcBodyRequest('HUMANS.MDS')).toThrow(/plain object/);
   });
 });

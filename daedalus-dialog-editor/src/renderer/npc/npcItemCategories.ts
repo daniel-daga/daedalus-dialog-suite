@@ -16,27 +16,39 @@ const unwrapped = (value: string): string => {
   return result;
 };
 
-/** Whether an item's mainflag expression contains the requested Gothic category bit. */
-export function itemCategoryOf(
+/**
+ * Whether an item's `field` (`mainflag`, `flags`) sets any of `flagNames`:
+ * false when the item does not set the field at all, undefined when its
+ * expression names something `lookup` cannot evaluate.
+ */
+export function itemFlagSet(
   sourceText: string,
-  category: NpcItemCategory,
+  field: 'mainflag' | 'flags',
+  flagNames: readonly string[],
   lookup: (name: string) => number | undefined,
-): boolean {
-  const expression = /^\s*mainflag\s*=\s*([^;]+)\s*;/im.exec(sourceText)?.[1];
+): boolean | undefined {
+  const expression = new RegExp(`^\\s*${field}\\s*=\\s*([^;]+)\\s*;`, 'im').exec(sourceText)?.[1];
   if (expression === undefined) return false;
-
-  const flagName = CATEGORY_FLAGS[category];
-  if (expression.split('|').some((term) => unwrapped(term).toUpperCase() === flagName)) return true;
+  if (expression.split('|').some((term) => flagNames.includes(unwrapped(term).toUpperCase()))) return true;
 
   const terms = expression.split('|').map((term) => {
     const value = unwrapped(term);
     if (/^-?\d+$/.test(value)) return Number(value);
     return lookup(value);
   });
-  const flag = lookup(flagName);
-  if (flag === undefined || terms.some((value) => value === undefined)) return false;
+  const flags = flagNames.map(lookup);
+  if (flags.some((value) => value === undefined) || terms.some((value) => value === undefined)) return undefined;
   const combined = (terms as number[]).reduce((value, term) => value | term, 0);
-  return (combined & flag) !== 0;
+  return (flags as number[]).some((flag) => (combined & flag) !== 0);
+}
+
+/** Whether an item's mainflag expression contains the requested Gothic category bit. */
+export function itemCategoryOf(
+  sourceText: string,
+  category: NpcItemCategory,
+  lookup: (name: string) => number | undefined,
+): boolean {
+  return itemFlagSet(sourceText, 'mainflag', [CATEGORY_FLAGS[category]], lookup) === true;
 }
 
 /** Index project items by their declared category; item names carry no meaning here. */

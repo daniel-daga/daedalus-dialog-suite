@@ -28,6 +28,7 @@ const lookupConstant = (name: string) => CONSTANTS[name.toUpperCase()];
 const ITEM_SOURCES: Record<string, string> = {
   ITAR_VLK_H: 'INSTANCE ITAR_Vlk_H (C_Item) { visual_change = "Armor_Vlk_H.asc"; };',
   ITMW_SWORD: 'INSTANCE ITMW_1H_SWORD_01 (C_Item) { visual = "ItMw_1h_Sword_01.3DS"; };',
+  ITRW_BOW: 'INSTANCE ITRW_BOW_L_01 (C_Item) { visual = "ItRw_Bow_L_01.mms"; };',
 };
 const itemSource = (name: string) => ITEM_SOURCES[name.toUpperCase()];
 const SWORD: NpcDefinition = {
@@ -59,13 +60,14 @@ beforeEach(() => {
   };
 });
 
-const renderPreview = (definition = ONAR, weapon = '') => render(
+const renderPreview = (definition = ONAR, meleeWeapon = '', rangedWeapon = '') => render(
   <NpcVisualPreview
     definition={definition}
     edits={[]}
     lookupConstant={lookupConstant}
     itemSource={itemSource}
-    weapon={weapon}
+    meleeWeapon={meleeWeapon}
+    rangedWeapon={rangedWeapon}
     assetsReady
     assetsError={null}
   />,
@@ -107,7 +109,8 @@ describe('NpcVisualPreview', () => {
         }]}
         lookupConstant={lookupConstant}
         itemSource={itemSource}
-        weapon=""
+        meleeWeapon=""
+        rangedWeapon=""
         assetsReady
         assetsError={null}
       />,
@@ -119,11 +122,14 @@ describe('NpcVisualPreview', () => {
     expect(screen.getByText('Assembling…')).toBeInTheDocument();
   });
 
-  it('asks for the melee weapon the form selected (#426)', async () => {
+  it('asks for the melee and ranged weapons the form selected, each on its sheath (#426, #536)', async () => {
     getNpcBody.mockResolvedValue(scene([]));
-    renderPreview(SWORD, 'ITMW_SWORD');
+    renderPreview(SWORD, 'ITMW_SWORD', 'ITRW_BOW');
     await waitFor(() => expect(getNpcBody).toHaveBeenCalledWith(expect.objectContaining({
-      weapon: 'ItMw_1h_Sword_01.3DS',
+      weapons: [
+        { visual: 'ItMw_1h_Sword_01.3DS', slot: 'ZS_SWORD' },
+        { visual: 'ItRw_Bow_L_01.mms', slot: 'ZS_BOW' },
+      ],
     })));
   });
 

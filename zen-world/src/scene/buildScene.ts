@@ -375,8 +375,9 @@ export interface NpcBodyRequest {
   teethTexture: number;
   /** Procedural torso breadth, in Daedalus script units. */
   fatness?: number;
-  /** The weapon's own visual, as the item names it (`ItMw_1h_Sword_01.3DS`). */
-  weapon?: string;
+  /** Equipped weapons, each by its own visual as the item names it
+   *  (`ItMw_1h_Sword_01.3DS`) and the slot the engine sheathes it on. */
+  weapons?: NpcWeapon[];
   /** Normalized sample position in the S_IDLE clip, when set. */
   animationPhase?: number;
   /** Width, height, depth. */
@@ -388,9 +389,20 @@ export interface NpcBodyScene extends VisualScene {
   missing: string[];
 }
 
+/**
+ * Where an equipped, undrawn weapon hangs: the engine's item slots by kind —
+ * one-handed, two-handed, bow, crossbow. Retail `HUMANS.MDH` carries all four
+ * (#536, read 2026-12-08); an armour's own hierarchy carries none of them.
+ */
+export const NPC_WEAPON_SLOTS = ['ZS_SWORD', 'ZS_LONGSWORD', 'ZS_BOW', 'ZS_CROSSBOW'] as const;
+export type NpcWeaponSlot = typeof NPC_WEAPON_SLOTS[number];
+
+export interface NpcWeapon {
+  visual: string;
+  slot: NpcWeaponSlot;
+}
+
 const HEAD_NODE = 'BIP01 HEAD';
-/** Where a held weapon hangs — the item slots the retail `HUMANS.MDH` carries. */
-const WEAPON_NODE = 'BIP01 R HAND';
 
 /**
  * A texture as a body or head variant: ZenGin replaces the `_V0` (variation)
@@ -473,19 +485,30 @@ export function buildNpcBody(binding: NpcBinding, vfs: VfsHandle, request: NpcBo
     }
   }
 
-  if (request.weapon !== undefined) {
-    const hand = headHierarchy?.nodes
-      .find((candidate) => candidate.name.toUpperCase() === WEAPON_NODE);
-    if (hand === undefined) {
-      missing.push(`${hierarchyName} has no ${WEAPON_NODE} node to hang the weapon on`);
-    } else {
-      const weapon = binding.extractVisual(vfs, withExtension(request.weapon, '.3DS'));
-      if (weapon === null) {
-        missing.push(`Weapon mesh ${request.weapon} did not resolve`);
-      } else {
-        const placed = multiply(scale, hand.transform);
-        for (const chunk of weapon.chunks) chunks.push({ ...chunk, transform: placed });
+  if (request.weapons !== undefined && request.weapons.length > 0) {
+    // The slots are the model's (`HUMANS.MDH`): an armour's embedded hierarchy
+    // has the bones but not the ZS_ nodes, so it is only a fallback.
+    const modelHierarchy = bodyHierarchy === null
+      ? headHierarchy
+      : binding.extractHierarchy(vfs, request.model, animation, request.animationPhase);
+    const findNode = (name: string) => [modelHierarchy, bodyHierarchy]
+      .map((hierarchy) => hierarchy?.nodes.find((candidate) => candidate.name.toUpperCase() === name))
+      .find((candidate) => candidate !== undefined);
+    for (const { visual, slot } of request.weapons) {
+      const node = findNode(slot);
+      if (node === undefined) {
+        // Not moved to the hand instead: a guessed place shows something the
+        // engine never does.
+        missing.push(`${request.model} has no ${slot} node to hang ${visual} on`);
+        continue;
       }
+      const weapon = binding.extractVisual(vfs, withExtension(visual, '.3DS'));
+      if (weapon === null) {
+        missing.push(`Weapon mesh ${visual} did not resolve`);
+        continue;
+      }
+      const placed = multiply(scale, node.transform);
+      for (const chunk of weapon.chunks) chunks.push({ ...chunk, transform: placed });
     }
   }
 

@@ -241,13 +241,19 @@ A bind-pose preview beside the form, reusing `VisualPreviewScene` (#298).
 - **Armour**: `npcBodyRequest` replaces the body with the armour item's
   `visual_change`, read from the item's `sourceText` as the World item picker
   reads `visual`; an armour it cannot find is named and not drawn.
-- **Weapon (#426)**: the form's melee weapon rides along as the item's `visual`
-  (the same reader the World item picker uses), and `zen-world`'s
-  `buildNpcBody` hangs that mesh on `BIP01 R HAND` of the same hierarchy the
-  head uses, scaled with the NPC. That node is inferred from the retail
-  skeleton's `BIP01 HEAD` rather than from a capture; a hierarchy without it,
-  an item the project does not define and an item with no `visual` are each
-  named and left undrawn. The ranged weapon is not drawn.
+- **Weapons (#426, #536)**: the form's melee and ranged weapons ride along as
+  each item's `visual` (the same reader the World item picker uses) with the
+  slot the engine sheathes it on, picked from the item's `flags`:
+  `ITEM_2HD_SWD`/`ITEM_2HD_AXE` → `ZS_LONGSWORD`, else `ZS_SWORD`;
+  `ITEM_CROSSBOW` → `ZS_CROSSBOW`, else `ZS_BOW`. Flags it cannot evaluate
+  draw the plain slot and say so. `zen-world`'s `buildNpcBody` hangs each mesh
+  on that node of the model's hierarchy, scaled with the NPC — the retail
+  `HUMANS.MDH` carries all four slots (read through ZenKit 2026-12-08), while
+  an armour's embedded hierarchy carries none, so the armour's is only a
+  fallback. A missing slot, an item the project does not define and an item
+  with no `visual` are each named and left undrawn; nothing falls back to the
+  hand. The flag → slot mapping is the engine's `EquipWeapon` as its node
+  names describe it, not an in-game capture.
 - **The panel**, `NpcVisualPreview`, sits in a sticky column beside the form
   and follows unsaved edits (`withEdits` applies the form's pending edits in
   memory, where the writer would put them, since statement order is what the
@@ -285,21 +291,11 @@ the preview is not claimed as an exact engine reproduction.
   left. Restoring it is the resolver reading the call again and
   `npcBodyRequest` passing it on; `zen-world`'s `NpcBodyRequest.fatness` and
   the main-process validator still accept it.
-- **The weapon's hand is unverified (#426).** The melee weapon hangs on
-  `BIP01 R HAND` of `HUMANS.MDH` — the node naming the head already uses — and
-  the item mesh is assumed authored in hand space. Neither has been compared
-  against retail assets, and ranged weapons are not drawn at all: the slice
-  takes the form's first melee equip. A retail `HUMANS.MDH` and one in-app look
-  settle the node name and the grip offset.
-  **What to look for (#536, 2026-12-08):** a standing NPC in the game carries
-  its weapons sheathed, not in hand. The engine's item slots are, from its
-  `oCNpc` node names and not yet seen in a retail `HUMANS.MDH`: `ZS_SWORD`
-  (one-handed), `ZS_LONGSWORD` (two-handed), `ZS_BOW`, `ZS_CROSSBOW`, and
-  `ZS_RIGHTHAND` / `ZS_LEFTHAND` only while a weapon is drawn. If the retail
-  hierarchy has them, the preview should hang each equip on its sheath slot by
-  item kind — which is also what draws ranged weapons — and name a missing
-  slot in `missing` rather than fall back to the hand. The maintainer checks
-  the retail asset before anything is rebuilt (2026-12-08).
+- **The sheathed weapon's fit is unwitnessed (#536).** Slot names and
+  transforms are retail (`HUMANS.MDH`); what is not is whether the item mesh
+  hangs from the slot without an offset of its own. The check is one in-app
+  look against a standing NPC in the game, with a one-handed sword and a bow:
+  sword at the hip, bow on the back. Only the maintainer judges it.
 - **Animation (#311):** selecting “Scrub idle animation” loads the `S_IDLE`
   `.MAN` referenced by the model's `.MDS` script and samples its frames through
   the existing skinning path. The normalized frame slider and native fixture

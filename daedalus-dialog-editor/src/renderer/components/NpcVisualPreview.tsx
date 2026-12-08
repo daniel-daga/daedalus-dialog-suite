@@ -16,8 +16,9 @@ interface NpcVisualPreviewProps {
   edits: NpcEdit[];
   lookupConstant: (name: string) => number | undefined;
   itemSource: (instance: string) => string | undefined;
-  /** The melee weapon the form has selected — an item instance, or empty. */
-  weapon: string;
+  /** The melee and ranged weapons the form has selected — item instances, or empty. */
+  meleeWeapon: string;
+  rangedWeapon: string;
   assetsReady: boolean;
   assetsError: string | null;
 }
@@ -29,7 +30,7 @@ const DEBOUNCE_MS = 250;
 const loadTexture = (name: string, maxSize: number) => window.editorAPI.getWorldTexture(name, maxSize);
 
 const NpcVisualPreview: React.FC<NpcVisualPreviewProps> = (
-  { definition, edits, lookupConstant, itemSource, weapon, assetsReady, assetsError },
+  { definition, edits, lookupConstant, itemSource, meleeWeapon, rangedWeapon, assetsReady, assetsError },
 ) => {
   const resolved = useMemo(
     () => resolveNpcVisual(withEdits(definition, edits), lookupConstant),
@@ -38,9 +39,11 @@ const NpcVisualPreview: React.FC<NpcVisualPreviewProps> = (
   const body = useMemo(
     () => {
       if (!resolved.ok) return null;
-      return npcBodyRequest(resolved.visual, itemSource, weapon);
+      return npcBodyRequest(
+        resolved.visual, itemSource, { melee: meleeWeapon, ranged: rangedWeapon }, lookupConstant,
+      );
     },
-    [resolved, itemSource, weapon],
+    [resolved, itemSource, meleeWeapon, rangedWeapon, lookupConstant],
   );
   const requestKey = body ? JSON.stringify(body.request) : null;
 
