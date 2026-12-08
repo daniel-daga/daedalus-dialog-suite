@@ -2,6 +2,8 @@
 
 ## One line per change, newest on top, `- #123: Short description` (120 characters max). A build ships only the lines added since the last one, and CHANGELOG.md keeps them; old lines may be pruned at any time.
 
+- #537: Replace world mesh checks a re-exported .3DS, compiles it and hands it to Spacer, then reopens the world
+- #537: Editing a light says the game keeps the last light bake until Spacer compiles light again
 - #536: The NPC preview sheathes melee, two-handed, bow and crossbow weapons where the game does
 - #581: World editor lists the project's worlds before one is open, so opening a world is one click
 - #580: The NPC editor splits into Character and Routines tabs, with appearance in its own column beside the preview

@@ -10,6 +10,7 @@ import {
   resolveGmbtExecutable,
   runGmbtCompile,
   startGmbtQuickTest,
+  startGmbtSpacer,
   worldIsInsideGmbtProject,
 } from '../src/main/services/GmbtService';
 
@@ -279,6 +280,55 @@ describe('runGmbtCompile', () => {
     await expect(runGmbtCompile('C:\\mods\\beppo', {
       env: WINDOWS_ENV, platform: 'win32', exists: () => false, spawn: spawn as never,
     })).rejects.toThrow(/gmbt was not found/);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+});
+
+describe('startGmbtSpacer', () => {
+  // #537: the world-mesh hand-off ends in Spacer, which only a person can
+  // drive. GMBT's own `spacer` verb launches it the way the mod is set up —
+  // its ini, `-vdfs physicalfirst` — so the editor asks GMBT rather than
+  // assembling Spacer's command line itself.
+  it('runs gmbt spacer from the GMBT project folder, detached, logging to a file', () => {
+    const child = fakeChild();
+    const spawn = jest.fn(() => child);
+    startGmbtSpacer('C:\\mod\\gmbt', {
+      env: WINDOWS_ENV, platform: 'win32', exists: () => true,
+      spawn: spawn as unknown as typeof import('node:child_process').spawn,
+      logPath: freshLogPath(),
+    });
+    const [executable, args, options] = spawn.mock.calls[0] as unknown as [string, string[], Record<string, unknown>];
+    expect(executable).toBe(path.win32.join('C:\\tools', 'gmbt.COM'));
+    expect(args).toEqual(['spacer']);
+    expect(options).toMatchObject({ cwd: 'C:\\mod\\gmbt', detached: true });
+    expect(options.stdio).toEqual(['ignore', expect.any(Number), expect.any(Number)]);
+    expect(child.unref).toHaveBeenCalled();
+    expect(child.on).toHaveBeenCalledWith('error', expect.any(Function));
+  });
+
+  it('reports a non-zero exit with the end of the log', () => {
+    const child = emittingChild();
+    const logPath = freshLogPath();
+    const onError = jest.fn();
+    startGmbtSpacer('/mod/gmbt', {
+      env: { PATH: '/tools' }, platform: 'linux', exists: () => true,
+      spawn: (() => child) as unknown as typeof import('node:child_process').spawn,
+      logPath, onError,
+    });
+    fs.writeFileSync(logPath, 'Spacer2.exe not found');
+    child.emit('exit', 2, null);
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringMatching(/gmbt spacer exited with code 2[\s\S]*Spacer2\.exe not found/),
+    }));
+  });
+
+  it('refuses rather than spawning when gmbt is not installed', () => {
+    const spawn = jest.fn();
+    expect(() => startGmbtSpacer('/mod/gmbt', {
+      env: { PATH: '/tools' }, platform: 'linux', exists: () => false,
+      spawn: spawn as unknown as typeof import('node:child_process').spawn,
+      logPath: freshLogPath(),
+    })).toThrow(/gmbt was not found/);
     expect(spawn).not.toHaveBeenCalled();
   });
 });

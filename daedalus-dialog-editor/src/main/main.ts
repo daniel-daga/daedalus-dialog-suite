@@ -18,6 +18,7 @@ import {
   assertVisualRequest,
   assertVisualsRequest,
   assertNpcBodyRequest,
+  assertWorldMeshCheckRequest,
   assertAssetResolveRequest,
   assertThumbnailGetRequest,
   assertThumbnailPutRequest,
@@ -45,9 +46,10 @@ import { appendInsertNpcFlow } from './services/AppendInsertNpcFlow';
 import { indexFile } from './utils/semanticMetadataUtils';
 import { withoutCallSites } from './utils/withoutCallSites';
 import { findInstallShaped, projectFileKey, ProjectConfigService } from './services/ProjectConfigService';
-import { runGmbtCompile, startGmbtQuickTest } from './services/GmbtService';
+import { runGmbtCompile, startGmbtQuickTest, startGmbtSpacer } from './services/GmbtService';
 import { findGmbtProject, readGmbtDefaultWorld } from './services/gmbtProject';
 import { applyMeshImport, planMeshImport } from './services/meshImport';
+import { planWorldMeshHandoff, type WorldMeshHandoff } from './services/worldMeshHandoff';
 import { readProjectOutputUnits, updateProjectOutputUnits } from './services/outputUnits';
 import { discoverWorlds } from './services/worldDiscovery';
 import type { OpenedProjectConfig } from '../shared/projectConfigTypes';
@@ -1101,6 +1103,88 @@ export function setupIpcHandlers() {
         missingTextures: plan.missingTextures,
       };
     }, true));
+
+  // Replacing the world's mesh (#537, level-editor.md §16.46): the editor's half
+  // of a hand-off to Spacer. `world:checkWorldMesh` asks for the re-exported
+  // parts and checks them; what it planned is kept here, so the renderer never
+  // names a path to write, and `world:importWorldMesh` copies exactly that.
+  // The compile is the Assets panel's `world:compileAssets`, and Spacer is
+  // `gmbt spacer`. Only into the GMBT project's own asset folders, as #419.
+  let pendingWorldMesh: WorldMeshHandoff | null = null;
+  const gmbtProjectDirOrThrow = (purpose: string): string => {
+    const registered = activeProjectFileKey === null
+      ? undefined
+      : registeredProjectConfigs.get(activeProjectFileKey);
+    const gmbtProjectDir = registered?.descriptor.gmbtProjectDir ?? null;
+    if (gmbtProjectDir === null) {
+      throw new Error(`Set "gmbtProjectDir" in the project file to a GMBT project folder to ${purpose}`);
+    }
+    return gmbtProjectDir;
+  };
+  ipcMain.handle('world:checkWorldMesh', (_event, request: unknown) =>
+    guardIpc('world:checkWorldMesh', 'Failed to check the world mesh', async () => {
+      assertWorldMeshCheckRequest(request);
+      pendingWorldMesh = null;
+      const gmbtProjectDir = gmbtProjectDirOrThrow('replace the world mesh');
+      const project = await findGmbtProject(gmbtProjectDir, 0);
+      if (project === null) throw new Error(`No .gmbt.yml in ${gmbtProjectDir}`);
+      const picked = await dialog.showOpenDialog({
+        title: 'Replace world mesh — choose the re-exported .3DS parts',
+        properties: ['openFile', 'multiSelections'],
+        filters: [{ name: '3D Studio mesh', extensions: ['3ds'] }],
+      });
+      if (picked.canceled || picked.filePaths.length === 0) return null;
+      const handoff = await planWorldMeshHandoff(picked.filePaths, project.assetDirs, request.current);
+      pendingWorldMesh = handoff;
+      return {
+        files: handoff.files,
+        report: handoff.report,
+        assetDir: handoff.plans[0]?.assetDir ?? '',
+        copies: handoff.plans.reduce((count, plan) => count + plan.copies.length, 0),
+        replaces: handoff.plans.flatMap((plan) => plan.copies.filter((copy) => copy.replaces).map((copy) => copy.to)),
+        missingTextures: handoff.missingTextures,
+      };
+    }, true));
+  ipcMain.handle('world:importWorldMesh', () =>
+    guardIpc('world:importWorldMesh', 'Failed to import the world mesh', async () => {
+      const handoff = pendingWorldMesh;
+      if (handoff === null) throw new Error('Choose and check the .3DS parts first');
+      // A copy into `_work`'s sources while GMBT is merging them would be read
+      // half-written, or not at all.
+      if (compiling) throw new Error('A GMBT compile is running — import the mesh once it has finished');
+      const replaced = handoff.plans.flatMap((plan) => plan.copies.filter((copy) => copy.replaces));
+      if (replaced.length > 0) {
+        const answer = await dialog.showMessageBox({
+          type: 'question',
+          buttons: ['Replace', 'Cancel'],
+          defaultId: 0,
+          cancelId: 1,
+          message: replaced.length === 1
+            ? 'Replace a file in the GMBT asset folder?'
+            : `Replace ${replaced.length} files in the GMBT asset folder?`,
+          detail: replaced.map((copy) => copy.to).join('\n'),
+        });
+        if (answer.response !== 0) return null;
+      }
+      for (const plan of handoff.plans) await applyMeshImport(plan);
+      pendingWorldMesh = null;
+      const copied = handoff.plans.flatMap((plan) => plan.copies.map((copy) => copy.to));
+      logService.log('info', 'main', `World mesh ${handoff.files.join(', ')} imported: ${copied.length} file(s) copied`);
+      return { copied };
+    }, true));
+  ipcMain.handle('world:startSpacer', async () => {
+    const gmbtProjectDir = gmbtProjectDirOrThrow('start Spacer');
+    // Spacer saves over the world this editor has open, and reads the files
+    // the VFS holds mapped (#394).
+    await worldService.releaseAssets();
+    startGmbtSpacer(gmbtProjectDir, {
+      logPath: path.join(app.getPath('userData'), 'gmbt-spacer.log'),
+      onError: (error) => {
+        logService.log('error', 'main', `GMBT Spacer failed: ${error.message}`, error.stack);
+        mainWindow?.webContents.send('world:gmbtSpacerFailed', error.message);
+      },
+    });
+  });
 
   ipcMain.handle('world:mesh', async () => worldService.getWorldMesh());
   ipcMain.handle('world:visuals', async (_event, request: unknown) => {

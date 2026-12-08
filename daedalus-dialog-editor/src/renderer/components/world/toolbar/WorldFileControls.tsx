@@ -4,6 +4,7 @@ import FolderOpenIcon from '@mui/icons-material/FolderOpen';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import SaveIcon from '@mui/icons-material/Save';
 import SaveAsIcon from '@mui/icons-material/SaveAs';
+import TerrainIcon from '@mui/icons-material/Terrain';
 import type { WorldStatus } from '../../../store/worldStore';
 
 /**
@@ -33,10 +34,13 @@ export interface WorldFileControlsProps {
    *  a tooltip naming the field, never an error on click. */
   gmbtConfigured: boolean;
   onQuickTest: () => void;
+  /** Replace the world's mesh through Spacer (#537) — a GMBT project's verb,
+   *  so it is enabled on the quick test's terms. */
+  onReplaceWorldMesh: () => void;
 }
 
 const WorldFileControls: React.FC<WorldFileControlsProps> = ({
-  onOpenWorld, status, hasWorld, onSave, onSaveAs, unsavedEdits, gmbtConfigured, onQuickTest,
+  onOpenWorld, status, hasWorld, onSave, onSaveAs, unsavedEdits, gmbtConfigured, onQuickTest, onReplaceWorldMesh,
 }) => (
   <>
     <Button
@@ -100,6 +104,23 @@ const WorldFileControls: React.FC<WorldFileControlsProps> = ({
           aria-label="Quick test"
         >
           <PlayArrowIcon fontSize="small" />
+        </IconButton>
+      </span>
+    </Tooltip>
+    <Tooltip
+      title={gmbtConfigured
+        ? 'Replace world mesh — check a re-exported .3DS, compile it and hand it to Spacer'
+        : 'Replace world mesh — set a GMBT project folder in Asset sources first'}
+    >
+      <span>
+        <IconButton
+          size="small"
+          disabled={!hasWorld || !gmbtConfigured}
+          onClick={onReplaceWorldMesh}
+          data-testid="world-replace-world-mesh"
+          aria-label="Replace world mesh"
+        >
+          <TerrainIcon fontSize="small" />
         </IconButton>
       </span>
     </Tooltip>

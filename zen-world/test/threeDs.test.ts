@@ -2,7 +2,7 @@
 // mod's bush previews, thumbnails and draws before a GMBT build has compiled it.
 // The bytes below are built chunk by chunk, the way 3ds Max writes them.
 
-import { extractVisualOrRaw3ds, parse3ds } from '../src/assets';
+import { extractVisualOrRaw3ds, parse3ds, read3dsObjects } from '../src/assets';
 
 /** One 3DS chunk: id, total length, payload, sub-chunks. */
 function chunk(id: number, payload: number[] | Uint8Array, ...children: Uint8Array[]): Uint8Array {
@@ -149,5 +149,19 @@ describe('extractVisualOrRaw3ds', () => {
     expect(extractVisualOrRaw3ds(() => null, () => plank, 'HUMANS.ASC')).toBeNull();
     expect(extractVisualOrRaw3ds(() => null, () => null, 'GONE.3DS')).toBeNull();
     expect(extractVisualOrRaw3ds(() => null, () => new Uint8Array([1, 2, 3]).buffer, 'BAD.3DS')).toBeNull();
+  });
+});
+
+describe('read3dsObjects', () => {
+  it('counts each object\'s vertices and faces, as the format caps them per object (#537)', () => {
+    const bytes = file(material('WOOD', null, [1, 2, 3]), object('PLANK'), object('BEAM'));
+    expect(read3dsObjects(bytes)).toEqual([
+      { name: 'PLANK', vertices: 4, faces: 2 },
+      { name: 'BEAM', vertices: 4, faces: 2 },
+    ]);
+  });
+
+  it('is null for bytes that are not a .3DS', () => {
+    expect(read3dsObjects(new Uint8Array([1, 2, 3]).buffer)).toBeNull();
   });
 });

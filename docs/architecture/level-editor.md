@@ -1032,8 +1032,53 @@ scope call, not a gap. If it is ever picked up the shape
 is a hand-off, never a writer of ours: export the mesh for Blender, take the
 re-export back, drive the compile step; the honest feature there validates and
 reports (plan §16.18), it does not own the mesh. The VOB-visual half is a
-different question and it is §9, *"Replace mesh…"*; the hand-off workflow around a world
-mesh replace, and the decision of how much of it the app builds, is plan §16.46.
+different question and it is §9, *"Replace mesh…"*; the world-mesh hand-off below is
+that shape, built.
+
+**Replacing the world's mesh is a guided hand-off to Spacer (#537, maintainer
+2026-12-08).** No headless path compiles a world: GMBT's `spacer` verb only
+launches `Spacer2.exe` with `-ini`, `-vdfs physicalfirst` and log flags, its
+`compile` builds no BSP, and Spacer's world compile is a menu with no command
+line. So the World bar's *Replace world mesh* (`WorldMeshHandoffDialog`) owns
+the steps around the compile and lists the ones only Spacer can do:
+
+1. **Check before anything is copied** (`checkWorldMeshExport`, zen-world
+   `validate/worldMeshExport.ts`) — what fails silently once Spacer has
+   compiled it: an object at the `.3DS` 16-bit cap (65,535 faces or
+   vertices; exporters cut there rather than fail), a malformed portal
+   material (`checkPortalMaterials`' malformed half only — sectors are made
+   by the compile), and against the open world's bbox a re-export at another
+   scale (outside ½–2× the diagonal) or moved off the origin (centre more
+   than a quarter of the old diagonal away). Errors are shown, not enforced:
+   *Import anyway* stays available, because a mod may mean a name this reads
+   as malformed.
+2. **Copy** the parts into the GMBT project's own last asset folder under
+   `Meshes`, textures beside them under `Textures` — the #419 rule and the
+   #419 planner (`planMeshImport`); main keeps the checked plan, so the
+   renderer never names a path to write, and asks before an overwrite.
+3. **`gmbt compile --full`**, the Assets panel's compile, so the parts are in
+   `_work/Data/Meshes` where Spacer reads them.
+4. **`gmbt spacer`**, detached, logged to `gmbt-spacer.log` in userData; a
+   failed launch reaches the dialog.
+5. The Spacer steps, in order: Save VOBs; Open MESH (Merge MESH for further
+   parts); Merge ZEN with the saved VOBs, which brings the static lights back;
+   Compile World, then Compile Light; Save ZEN over the open world.
+6. **Reopen** the world, because compiling changes what the file holds.
+
+The dialog will not start while the world has unsaved edits: Spacer starts
+from the file on disk. Two things the hand-off does not cover: a world built
+from part ZENs should have the part replaced and re-merged rather than the
+compiled whole swapped (GMC), and on a single-mesh world the compiled
+`zCVobLevelCompo` visuals should be cleared before saving. Neither has been
+run against Spacer — plan §16.41 row 20.
+
+**A light edit marks the bake stale** (decision 3). Spacer bakes static light
+into the mesh and the editor cannot, so any edit that reaches a `zCVobLight`
+— move, rotate, properties, add, delete (`opsTouchLights`, classified against
+the index before the batch) — raises a dismissible notice that the game shows
+the last bake until *Compile Light* runs again. Every light counts:
+`zCVobLight.isStatic` is not in the index. The notice clears when a world
+opens; light edits are not refused.
 
 Still open, and not to be reasoned about: whether the merge macro *preserves*
 VOBs already present on a compiled target or rebuilds the tree purely from the

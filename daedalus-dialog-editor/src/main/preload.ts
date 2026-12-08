@@ -138,6 +138,16 @@ contextBridge.exposeInMainWorld('editorAPI', {
   // "Replace mesh…" (#419). No arguments: main shows the file dialog and
   // picks the GMBT asset folder, so the renderer never names a path to write.
   importWorldMesh: () => ipcRenderer.invoke('world:importMesh'),
+  // Replacing the world's mesh (#537). The check keeps what it planned in
+  // main; the import takes no arguments and copies exactly that.
+  checkWorldMeshExport: (request: unknown) => ipcRenderer.invoke('world:checkWorldMesh', request),
+  importCheckedWorldMesh: () => ipcRenderer.invoke('world:importWorldMesh'),
+  startGmbtSpacer: () => ipcRenderer.invoke('world:startSpacer'),
+  onGmbtSpacerFailed: (callback: (message: string) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, message: string) => callback(message);
+    ipcRenderer.on('world:gmbtSpacerFailed', listener);
+    return () => { ipcRenderer.removeListener('world:gmbtSpacerFailed', listener); };
+  },
   // VOB folders (VOB folders slice) — a virtual grouping kept beside the
   // world file, never in it; see zen-world's vobFolders.ts.
   getVobFolders: (worldPath: string) => ipcRenderer.invoke('world:getVobFolders', { worldPath }),

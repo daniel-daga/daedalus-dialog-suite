@@ -12,7 +12,7 @@ import {
   type FieldDescriptor,
 } from 'zen-world';
 
-import type { NpcBodyRequest, VisualsRequest, WorldOp } from '../shared/worldTypes';
+import type { NpcBodyRequest, VisualsRequest, WorldMeshCheckRequest, WorldOp } from '../shared/worldTypes';
 import { NPC_WEAPON_SLOTS } from '../shared/worldTypes';
 import type { NpcEdit } from 'daedalus-parser/npc-definition';
 import type {
@@ -459,6 +459,20 @@ export function assertNpcBodyRequest(request: unknown): asserts request is NpcBo
   }
   if (request.animationPhase !== undefined && (typeof request.animationPhase !== 'number' || !Number.isFinite(request.animationPhase) || request.animationPhase < 0 || request.animationPhase > 1)) {
     throw new Error('Invalid NPC body animation phase: expected a number from 0 to 1');
+  }
+}
+
+/** `world:checkWorldMesh` (#537): the open world's bounds or null — six
+ *  finite numbers, since they only scale a comparison. */
+export function assertWorldMeshCheckRequest(request: unknown): asserts request is WorldMeshCheckRequest {
+  if (typeof request !== 'object' || request === null || Array.isArray(request)) {
+    throw new Error('Invalid world mesh check: expected a plain object');
+  }
+  const { current } = request as { current?: unknown };
+  if (current === null) return;
+  if (!Array.isArray(current) || current.length !== 6
+    || !current.every((value) => typeof value === 'number' && Number.isFinite(value))) {
+    throw new Error('Invalid world mesh check bounds: expected null or six finite numbers');
   }
 }
 

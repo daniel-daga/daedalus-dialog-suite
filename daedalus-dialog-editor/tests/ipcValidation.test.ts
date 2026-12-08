@@ -22,6 +22,7 @@ import {
   assertVisualRequest,
   assertVisualsRequest,
   assertNpcBodyRequest,
+  assertWorldMeshCheckRequest,
   assertThumbnailGetRequest,
   assertThumbnailPutRequest,
   THUMBNAIL_DATA_URL_MAX,
@@ -2275,5 +2276,19 @@ describe('assertIndexFileRequest', () => {
     ['a fractional position', { filePath: '/p/Rtn.d', layouts: { TA_SIT: { ...layout, startM: 1.5 } } }],
   ])('refuses %s', (_label, request) => {
     expect(() => assertIndexFileRequest(request)).toThrow(/project:indexFile/);
+  });
+});
+
+describe('assertWorldMeshCheckRequest (#537)', () => {
+  it('accepts the open world bounds, or null with nothing to compare', () => {
+    expect(() => assertWorldMeshCheckRequest({ current: [-1, -1, -1, 1, 1, 1] })).not.toThrow();
+    expect(() => assertWorldMeshCheckRequest({ current: null })).not.toThrow();
+  });
+
+  it('rejects anything but six finite numbers', () => {
+    expect(() => assertWorldMeshCheckRequest({ current: [1, 2, 3] })).toThrow(/six finite/);
+    expect(() => assertWorldMeshCheckRequest({ current: [0, 0, 0, 1, 1, Infinity] })).toThrow(/six finite/);
+    expect(() => assertWorldMeshCheckRequest({})).toThrow(/six finite/);
+    expect(() => assertWorldMeshCheckRequest('C:/world.3ds')).toThrow(/plain object/);
   });
 });

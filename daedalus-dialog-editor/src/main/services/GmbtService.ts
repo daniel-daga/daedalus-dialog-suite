@@ -180,9 +180,31 @@ export function startGmbtQuickTest(
   const worldFileName = (deps.platform ?? process.platform) === 'win32'
     ? path.win32.basename(worldPath)
     : path.posix.basename(worldPath);
+  launchDetached(gmbtProjectDir, quickTestArguments(worldFileName), 'test', 'run a quick test', deps);
+}
+
+/**
+ * `gmbt spacer` (#537): Spacer as the GMBT project sets it up — its ini and
+ * `-vdfs physicalfirst`, so the mesh the hand-off just compiled into `_work`
+ * is what Spacer opens. Detached like the quick test: a person drives Spacer,
+ * and nothing here waits for them.
+ */
+export function startGmbtSpacer(gmbtProjectDir: string, deps: GmbtQuickTestDeps): void {
+  launchDetached(gmbtProjectDir, ['spacer'], 'spacer', 'start Spacer', deps);
+}
+
+/** A gmbt verb that outlives the editor: its output to a log file, a non-zero
+ *  exit reported with the end of it (#266). */
+function launchDetached(
+  gmbtProjectDir: string,
+  args: string[],
+  verb: string,
+  purpose: string,
+  deps: GmbtQuickTestDeps,
+): void {
   const executable = resolveGmbtExecutable(deps);
   if (executable === null) {
-    throw new Error('gmbt was not found on PATH or in %APPDATA%\\GMBT\\bin — install GMBT to run a quick test');
+    throw new Error(`gmbt was not found on PATH or in %APPDATA%\\GMBT\\bin — install GMBT to ${purpose}`);
   }
   const spawn = deps.spawn ?? nodeSpawn;
   // The child gets its own copy of the descriptor, so this one is closed once
@@ -190,7 +212,7 @@ export function startGmbtQuickTest(
   const log = openSync(deps.logPath, 'w');
   let child;
   try {
-    child = spawn(executable, quickTestArguments(worldFileName), {
+    child = spawn(executable, args, {
       cwd: gmbtProjectDir,
       detached: true,
       stdio: ['ignore', log, log],
@@ -200,18 +222,18 @@ export function startGmbtQuickTest(
   }
   // Nothing awaits the child, so a spawn failure arrives as an unhandled
   // 'error' event — which would take the main process down rather than the
-  // quick test. It is reported through `onError` as well as the console: in a
+  // run. It is reported through `onError` as well as the console: in a
   // packaged build nobody sees stdout, so a launch that never happened was
   // invisible on both sides of the IPC.
   child.on('error', (error) => {
-    console.error('[GMBT] quick test failed to start:', error);
+    console.error(`[GMBT] ${verb} failed to start:`, error);
     deps.onError?.(error instanceof Error ? error : new Error(String(error)));
   });
   child.on('exit', (code) => {
     if (code === 0 || code === null) return;
     const tail = readFileSync(deps.logPath, 'utf8').slice(-QUICK_TEST_OUTPUT_TAIL).trim();
     deps.onError?.(new Error(
-      `gmbt test exited with code ${code}. The end of its log (${deps.logPath}):\n\n${tail}`,
+      `gmbt ${verb} exited with code ${code}. The end of its log (${deps.logPath}):\n\n${tail}`,
     ));
   });
   child.unref();

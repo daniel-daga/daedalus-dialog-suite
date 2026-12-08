@@ -49,6 +49,8 @@ import ItemLocatorPanel from './ItemLocatorPanel';
 import WorldPropertyGrid from './WorldPropertyGrid';
 import WorldAssetBrowser from './WorldAssetBrowser';
 import type { MeshReplaceOutcome } from './WorldReplaceMeshDialog';
+import WorldMeshHandoffDialog from './WorldMeshHandoffDialog';
+import { opsTouchLights } from '../../world/lightEdits';
 import WorldAssetPreview, { NAME_OF, isPlaceableVisual } from './WorldAssetPreview';
 import WaypointPanel from './WaypointPanel';
 import WorldVobContextMenu from './WorldVobContextMenu';
@@ -623,6 +625,12 @@ const WorldSurface: React.FC<WorldSurfaceProps> = ({ hidden = false }) => {
     setDiscardPrompt(null);
   }, [discardPrompt]);
 
+  /** A light was edited since the world opened, so the game shows the last
+   *  bake until Spacer's Compile Light runs again (#537). */
+  const [lightStale, setLightStale] = useState(false);
+  /** The world-mesh hand-off to Spacer (#537). */
+  const [meshHandoffOpen, setMeshHandoffOpen] = useState(false);
+
   /** False when the user kept the open world instead; a caller then has
    *  nothing to do in a world it did not open. */
   const openWorldAt = useCallback(async (worldPath: string): Promise<boolean> => {
@@ -650,6 +658,7 @@ const WorldSurface: React.FC<WorldSurfaceProps> = ({ hidden = false }) => {
     // would leave it standing for good.
     setWaynet(null);
     setVobFolders(emptyVobFolders());
+    setLightStale(false);
     // The previous world's edits are not this one's, and a quick test over the
     // new world has nothing to be stale about yet. The generation goes with it:
     // an edit still in flight belongs to the world being left behind.
@@ -1422,7 +1431,7 @@ const WorldSurface: React.FC<WorldSurfaceProps> = ({ hidden = false }) => {
    *  half of the rule `editRefusals` is the other half of. */
   const forgetClassProps = useCallback(() => setClassProps(null), []);
 
-  const { commitOps, runHistory, editRefusals } = useWorldEditPipeline({
+  const { commitOps: commitPipelineOps, runHistory, editRefusals } = useWorldEditPipeline({
     waynet,
     setWaynet,
     setVisuals,
@@ -1435,6 +1444,15 @@ const WorldSurface: React.FC<WorldSurfaceProps> = ({ hidden = false }) => {
     refreshHistoryDepth,
     openGeneration,
   });
+  // Every edit goes through here, so a light edit is seen wherever it comes
+  // from. Classified against the index before the batch renumbers it.
+  const commitOps = useCallback(async (ops: WorldOp[]): Promise<boolean> => {
+    const current = useWorldStore.getState().summary;
+    const touchesLight = current !== null && opsTouchLights(ops, current.vobIndex);
+    const committed = await commitPipelineOps(ops);
+    if (committed && touchesLight) setLightStale(true);
+    return committed;
+  }, [commitPipelineOps]);
 
   // One gizmo drives the whole selection, so a drag arrives as a delta rather
   // than a destination and becomes one op per VOB in one batch — which is one
@@ -2371,7 +2389,7 @@ const WorldSurface: React.FC<WorldSurfaceProps> = ({ hidden = false }) => {
   const surfaceDialogOpen = deleting !== null || deletingWaypoint !== null
     || placing !== null || confirmingSave || addingWaypoint !== null || contextMenu !== null
     || (routineMode.mode !== null && !routineMode.picking) || discardPrompt !== null
-    || insertingNpc !== null || pickerOpen || quickTestBlocked || quickTestRefusal !== null;
+    || insertingNpc !== null || pickerOpen || quickTestBlocked || quickTestRefusal !== null || meshHandoffOpen;
 
   /**
    * Putting a placement down — right-click, Escape or the status bar — selects
@@ -2471,6 +2489,7 @@ const WorldSurface: React.FC<WorldSurfaceProps> = ({ hidden = false }) => {
     unsavedEdits,
     gmbtConfigured,
     onQuickTest: () => void startQuickTest(),
+    onReplaceWorldMesh: () => setMeshHandoffOpen(true),
     onPlaceVob: () => openPlaceDialog(FRESH_PLACE),
     onInsertNpc: () => {
       ensureWaynetShown();
@@ -2603,6 +2622,17 @@ const WorldSurface: React.FC<WorldSurfaceProps> = ({ hidden = false }) => {
           Saved to {savedTo}
         </Alert>
       )}
+      {lightStale && (
+        <Alert
+          severity="info"
+          square
+          onClose={() => setLightStale(false)}
+          data-testid="world-light-stale"
+        >
+          A light was edited. Spacer bakes static light into the world mesh, so the game shows the last bake
+          until World → Compile Light runs again in Spacer.
+        </Alert>
+      )}
 
       {/* The camera slots' one word (09-04 review §5.1 item 6). A Snackbar
           rather than a fourth Alert in the stack above: the three up there are
@@ -2715,6 +2745,19 @@ const WorldSurface: React.FC<WorldSurfaceProps> = ({ hidden = false }) => {
           </Button>
         </DialogActions>
       </Dialog>
+
+      {summary !== null && (
+        <WorldMeshHandoffDialog
+          open={meshHandoffOpen}
+          onClose={() => setMeshHandoffOpen(false)}
+          worldPath={summary.worldPath}
+          currentBbox={summary.bbox.length === 6
+            ? summary.bbox as [number, number, number, number, number, number]
+            : null}
+          unsavedEdits={unsavedEdits}
+          onReopen={() => openWorldAt(summary.worldPath)}
+        />
+      )}
 
       <WorldVobContextMenu
         open={contextMenu !== null}

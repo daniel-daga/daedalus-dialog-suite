@@ -401,8 +401,8 @@ test.describe('World surface', () => {
     // exposes only the world-file action; asset sources are edited at project
     // level.
     await expect(page.getByTestId('world-open')).toBeVisible();
-    // Open world, Save world, Save world as, Quick test.
-    await expect(page.getByTestId('world-toolbar-file').getByRole('button')).toHaveCount(4);
+    // Open world, Save world, Save world as, Quick test, Replace world mesh.
+    await expect(page.getByTestId('world-toolbar-file').getByRole('button')).toHaveCount(5);
   });
 
   test('the toolbar keeps its file controls in the file group', async ({ page }) => {
@@ -417,7 +417,8 @@ test.describe('World surface', () => {
     await expect(fileGroup.getByTestId('world-open')).toBeVisible();
     await expect(fileGroup.getByTestId('world-save-as')).toBeVisible();
     await expect(fileGroup.getByTestId('world-gmbt-test')).toBeVisible();
-    await expect(fileGroup.getByRole('button')).toHaveCount(4);
+    await expect(fileGroup.getByTestId('world-replace-world-mesh')).toBeVisible();
+    await expect(fileGroup.getByRole('button')).toHaveCount(5);
   });
 
   test('the add actions are in the bar before a world is open, disabled and named', async ({ page }) => {

@@ -5,12 +5,14 @@
 
 import type {
   AssetCatalog, DecalGroup, DecalScene, DrawGroup, InstancedVisual, NpcBodyRequest, NpcBodyScene, NpcWeapon,
-  NpcWeaponSlot, PortalFinding, VisualScene, VobFolders, VobIndex, WaynetPayload, WorldOp,
+  NpcWeaponSlot, PortalFinding, VisualScene, VobFolders, VobIndex, WaynetPayload, WorldMeshFinding,
+  WorldMeshReport, WorldOp,
 } from 'zen-world';
 
 export type {
   AssetCatalog, DecalGroup, DecalScene, DrawGroup, InstancedVisual, NpcBodyRequest, NpcBodyScene, NpcWeapon,
-  NpcWeaponSlot, PortalFinding, VisualScene, VobFolders, VobIndex, WaynetPayload, WorldOp,
+  NpcWeaponSlot, PortalFinding, VisualScene, VobFolders, VobIndex, WaynetPayload, WorldMeshFinding,
+  WorldMeshReport, WorldOp,
 };
 
 // Values, not types, so they are re-exported as values: the overlay and the
@@ -142,6 +144,24 @@ export interface VfsSearch {
  *  name a VOB is then given: the bare upper-cased source name (`NW_CRATE.3DS`).
  *  `copied` are the files written, `missingTextures` the textures the mesh names
  *  that were not beside it and so were left to whatever is already mounted. */
+/** What `world:checkWorldMesh` asks for: the open world's mesh bounds, which
+ *  the re-export is compared against, or null with no world to compare. */
+export interface WorldMeshCheckRequest {
+  current: [number, number, number, number, number, number] | null;
+}
+
+/** The re-exported parts of a world mesh, checked and planned but not yet
+ *  copied (#537). `replaces` are files in the asset folder the import would
+ *  overwrite — main asks before it does. */
+export interface WorldMeshCheckResult {
+  files: string[];
+  report: WorldMeshReport;
+  assetDir: string;
+  copies: number;
+  replaces: string[];
+  missingTextures: string[];
+}
+
 export interface MeshImportResult {
   visual: string;
   copied: string[];

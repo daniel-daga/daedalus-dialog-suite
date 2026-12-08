@@ -18,6 +18,8 @@ export type {
   VfsEntry,
   VfsSearch,
   MeshImportResult,
+  WorldMeshCheckRequest,
+  WorldMeshCheckResult,
   WaynetPayload,
   PortalFindingsPayload,
   WorldOp,
@@ -304,6 +306,17 @@ export interface EditorAPI {
    *  dialog or the confirmation was cancelled. Compiles nothing: the caller
    *  runs `compileWorldAssets` next. */
   importWorldMesh: () => Promise<MeshImportResult | null>;
+  /** Replacing the world's mesh (#537): main asks for the re-exported `.3DS`
+   *  parts, checks them against `current` and plans their copy into the GMBT
+   *  asset folder. Null when the file dialog was cancelled. Copies nothing. */
+  checkWorldMeshExport: (request: WorldMeshCheckRequest) => Promise<WorldMeshCheckResult | null>;
+  /** Copies what the last check planned, asking first before it overwrites.
+   *  Null when that was declined. Compiles nothing: `compileWorldAssets` next. */
+  importCheckedWorldMesh: () => Promise<{ copied: string[] } | null>;
+  /** `gmbt spacer` in the GMBT project folder, detached (#537). */
+  startGmbtSpacer: () => Promise<void>;
+  /** A Spacer launch that failed after `startGmbtSpacer` resolved. */
+  onGmbtSpacerFailed: (callback: (message: string) => void) => () => void;
   /** The `<worldname>.folders.json` sidecar — user-created, editor-only VOB
    *  groupings kept beside the world file, never in it. */
   getVobFolders: (worldPath: string) => Promise<VobFolders>;

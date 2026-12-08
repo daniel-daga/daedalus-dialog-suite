@@ -273,6 +273,49 @@ export function parse3ds(bytes: ArrayBuffer, source: string): { source: string; 
   }
 }
 
+/** One object of a `.3DS` as the file counts it. */
+export interface ThreeDsObject {
+  name: string;
+  vertices: number;
+  faces: number;
+}
+
+/**
+ * Each object's vertex and face count, read off the counts the file stores
+ * (#537). Both are 16-bit, so an object holds at most 65,535 of either — an
+ * exporter that meets the cap cuts the object off rather than failing, which
+ * is what the world-mesh check looks for. Null for bytes that are not a `.3DS`.
+ */
+export function read3dsObjects(bytes: ArrayBuffer): ThreeDsObject[] | null {
+  try {
+    const view = new DataView(bytes);
+    const [main] = chunksIn(view, 0, bytes.byteLength);
+    if (main === undefined || main.id !== MAIN) return null;
+    const objects: ThreeDsObject[] = [];
+    for (const top of chunksIn(view, main.start, main.end)) {
+      if (top.id !== EDIT) continue;
+      for (const part of chunksIn(view, top.start, top.end)) {
+        if (part.id !== OBJECT) continue;
+        const { text, next } = cstring(view, part.start, part.end);
+        for (const sub of chunksIn(view, next, part.end)) {
+          if (sub.id !== TRIMESH) continue;
+          const object = { name: text, vertices: 0, faces: 0 };
+          for (const field of chunksIn(view, sub.start, sub.end)) {
+            if (field.id !== VERTICES && field.id !== FACES) continue;
+            need(field, field.start, 2);
+            object[field.id === VERTICES ? 'vertices' : 'faces'] = view.getUint16(field.start, true);
+          }
+          objects.push(object);
+        }
+      }
+    }
+    return objects;
+  } catch (failure) {
+    if (failure instanceof Malformed || failure instanceof RangeError) return null;
+    throw failure;
+  }
+}
+
 /**
  * The binding's extraction, and the raw `.3DS` behind it where that finds
  * nothing (#297) — the one place the worker decides between them. A compiled

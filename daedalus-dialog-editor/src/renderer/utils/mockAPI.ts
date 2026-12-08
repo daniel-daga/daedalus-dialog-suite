@@ -1028,6 +1028,18 @@ export const mockEditorAPI: EditorAPI = {
   async importWorldMesh(): Promise<never> {
     throw new Error('No world is open');
   },
+  async checkWorldMeshExport(): Promise<never> {
+    throw new Error('No world is open');
+  },
+  async importCheckedWorldMesh(): Promise<never> {
+    throw new Error('No world is open');
+  },
+  async startGmbtSpacer(): Promise<never> {
+    throw new Error('No world is open');
+  },
+  onGmbtSpacerFailed(_callback: (message: string) => void): () => void {
+    return () => undefined;
+  },
   async startGmbtQuickTest(): Promise<never> {
     throw new Error('No world is open');
   },
