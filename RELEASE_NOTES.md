@@ -173,3 +173,4 @@
 - #583: The script index and world workers no longer crash when a reply finds their channel closed
 - #577: Only .src lists reachable from Gothic.src or the system lists decide which scripts are indexed
 - #577: A new NPC the .src lists leave out is reported instead of silently missing from the project
+- #419: "Replace mesh…" in the Assets panel imports a .3DS into the GMBT project, compiles it and gives it to the selected VOBs

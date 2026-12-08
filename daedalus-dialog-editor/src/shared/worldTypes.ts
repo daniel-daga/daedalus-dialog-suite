@@ -138,6 +138,16 @@ export interface VfsSearch {
   truncated: boolean;
 }
 
+/** What "Replace mesh…" copied into the GMBT project (#419). `visual` is the
+ *  name a VOB is then given: the bare upper-cased source name (`NW_CRATE.3DS`).
+ *  `copied` are the files written, `missingTextures` the textures the mesh names
+ *  that were not beside it and so were left to whatever is already mounted. */
+export interface MeshImportResult {
+  visual: string;
+  copied: string[];
+  missingTextures: string[];
+}
+
 export type WorldWorkerOp =
   | 'open' | 'mountAssets' | 'worldMesh' | 'visuals' | 'itemInstances' | 'texture' | 'assets' | 'assetSearch' | 'assetResolve' | 'releaseVfs' | 'waynet' | 'portalFindings'
   | 'visualBounds' | 'visual' | 'npcBody' | 'vobProps' | 'refreshIndex' | 'applyOps' | 'save' | 'close';

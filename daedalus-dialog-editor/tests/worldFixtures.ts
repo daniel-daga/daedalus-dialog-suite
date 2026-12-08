@@ -215,6 +215,7 @@ export function makeWorldEditorApi() {
     startGmbtQuickTest: jest.fn(async () => undefined),
     onGmbtQuickTestFailed: jest.fn((_callback: (message: string) => void) => () => undefined),
     compileWorldAssets: jest.fn(async () => undefined),
+    importWorldMesh: jest.fn(async (): Promise<unknown> => null),
     getVobFolders: jest.fn(async (): Promise<VobFolders> => ({ folders: [] })),
     saveVobFolders: jest.fn(async () => undefined),
     closeWorld: jest.fn(),

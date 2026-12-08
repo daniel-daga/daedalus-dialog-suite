@@ -46,7 +46,8 @@ import { indexFile } from './utils/semanticMetadataUtils';
 import { withoutCallSites } from './utils/withoutCallSites';
 import { findInstallShaped, projectFileKey, ProjectConfigService } from './services/ProjectConfigService';
 import { runGmbtCompile, startGmbtQuickTest } from './services/GmbtService';
-import { readGmbtDefaultWorld } from './services/gmbtProject';
+import { findGmbtProject, readGmbtDefaultWorld } from './services/gmbtProject';
+import { applyMeshImport, planMeshImport } from './services/meshImport';
 import { readProjectOutputUnits, updateProjectOutputUnits } from './services/outputUnits';
 import { discoverWorlds } from './services/worldDiscovery';
 import type { OpenedProjectConfig } from '../shared/projectConfigTypes';
@@ -1049,6 +1050,57 @@ export function setupIpcHandlers() {
       compiling = false;
     }
   });
+
+  // "Replace mesh…" (#419, architecture/level-editor.md §9): the import half. Main shows
+  // the file dialog and derives the target from the project's own `.gmbt.yml`,
+  // so no path the renderer names is ever written — the same reason the
+  // compile takes no payload. Only into the GMBT project's asset folders
+  // (maintainer, 2026-12-08), and an overwrite is asked for first.
+  ipcMain.handle('world:importMesh', () =>
+    guardIpc('world:importMesh', 'Failed to import the mesh', async () => {
+      const registered = activeProjectFileKey === null
+        ? undefined
+        : registeredProjectConfigs.get(activeProjectFileKey);
+      const gmbtProjectDir = registered?.descriptor.gmbtProjectDir ?? null;
+      if (gmbtProjectDir === null) {
+        throw new Error('Set "gmbtProjectDir" in the project file to a GMBT project folder to import a mesh');
+      }
+      // A copy into `_work`'s sources while GMBT is merging them would be read
+      // half-written, or not at all.
+      if (compiling) throw new Error('A GMBT compile is running — import the mesh once it has finished');
+      const project = await findGmbtProject(gmbtProjectDir, 0);
+      if (project === null) throw new Error(`No .gmbt.yml in ${gmbtProjectDir}`);
+
+      const picked = await dialog.showOpenDialog({
+        title: 'Replace mesh — choose a .3DS',
+        properties: ['openFile'],
+        filters: [{ name: '3D Studio mesh', extensions: ['3ds'] }],
+      });
+      if (picked.canceled || picked.filePaths.length === 0) return null;
+
+      const plan = await planMeshImport(picked.filePaths[0], project.assetDirs);
+      const replaced = plan.copies.filter((copy) => copy.replaces);
+      if (replaced.length > 0) {
+        const answer = await dialog.showMessageBox({
+          type: 'question',
+          buttons: ['Replace', 'Cancel'],
+          defaultId: 0,
+          cancelId: 1,
+          message: replaced.length === 1
+            ? 'Replace a file in the GMBT asset folder?'
+            : `Replace ${replaced.length} files in the GMBT asset folder?`,
+          detail: replaced.map((copy) => copy.to).join('\n'),
+        });
+        if (answer.response !== 0) return null;
+      }
+      await applyMeshImport(plan);
+      logService.log('info', 'main', `Imported ${plan.visual} into ${plan.assetDir}: ${plan.copies.length} file(s) copied`);
+      return {
+        visual: plan.visual,
+        copied: plan.copies.map((copy) => copy.to),
+        missingTextures: plan.missingTextures,
+      };
+    }, true));
 
   ipcMain.handle('world:mesh', async () => worldService.getWorldMesh());
   ipcMain.handle('world:visuals', async (_event, request: unknown) => {

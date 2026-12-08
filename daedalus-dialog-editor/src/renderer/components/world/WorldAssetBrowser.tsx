@@ -26,6 +26,7 @@ import WorldAssetGrid, {
 import WorldAssetCatalogView from './WorldAssetCatalogView';
 import WorldItemCatalogue from './WorldItemCatalogue';
 import { isPlaceableVisual } from './WorldAssetPreview';
+import WorldReplaceMeshDialog, { type MeshReplaceOutcome } from './WorldReplaceMeshDialog';
 import type { CatalogueItem } from '../../world/itemCatalogue';
 
 // The asset browser over the mounted VFS (level-editor.md §6).
@@ -286,6 +287,14 @@ export interface WorldAssetBrowserProps {
    */
   compileAssets?: () => Promise<void>;
   /**
+   * "Replace mesh…" (#419): import a `.3DS` into the GMBT project, compile, and
+   * give it to the selection. Absent — no world open — the verb is not offered;
+   * a project with no GMBT folder is refused by main, with the reason.
+   */
+  replaceMesh?: () => Promise<MeshReplaceOutcome | null>;
+  /** How many VOBs are selected — what "Replace mesh…" writes the mesh to. */
+  selectionCount?: number;
+  /**
    * The project's item instances as the Items tab lists them (#412), and what a
    * click on one does. Absent — no item index — the tab says so rather than
    * disappearing: the modes beside it are the panel's, and a mode that comes and
@@ -318,7 +327,7 @@ export interface AssetCatalogProps {
 
 const WorldAssetBrowser: React.FC<WorldAssetBrowserProps> = ({
   listAssets, searchAssets, onPreview, thumbnails, catalog, sources = NO_SOURCES, placement,
-  previewing = null, resolveAssets, compileAssets, items = NO_ITEMS, onPlaceItem,
+  previewing = null, resolveAssets, compileAssets, replaceMesh, selectionCount = 0, items = NO_ITEMS, onPlaceItem,
   container = null, onAddItemsToContainer,
 }) => {
   const [path, setPath] = useState('/');
@@ -532,6 +541,7 @@ const WorldAssetBrowser: React.FC<WorldAssetBrowserProps> = ({
   // failure in it. A failure keeps the dialog up — it is the only place the
   // reason is shown, and GMBT's last lines are the reason.
   const [compile, setCompile] = useState<{ running: boolean; error: string | null } | null>(null);
+  const [replacing, setReplacing] = useState(false);
   const runCompile = useCallback(async () => {
     if (compileAssets === undefined) return;
     setCompile({ running: true, error: null });
@@ -819,6 +829,22 @@ const WorldAssetBrowser: React.FC<WorldAssetBrowserProps> = ({
               </Button>
             </Tooltip>
           )}
+          {replaceMesh !== undefined && (
+            <Tooltip title={selectionCount === 0
+              ? 'Import a .3DS into the GMBT project and compile it'
+              : `Import a .3DS into the GMBT project, compile it, and give it to the ${selectionCount} selected VOB${selectionCount === 1 ? '' : 's'}`}
+            >
+              <Button
+                size="small"
+                variant="outlined"
+                data-testid="world-asset-replace-mesh"
+                onClick={() => setReplacing(true)}
+                sx={{ py: 0, minWidth: 0, fontSize: 11, textTransform: 'none', whiteSpace: 'nowrap' }}
+              >
+                Replace mesh…
+              </Button>
+            </Tooltip>
+          )}
           {catalog !== undefined && ready && (
             <>
               <Tooltip title={marked.size === 0
@@ -931,6 +957,15 @@ const WorldAssetBrowser: React.FC<WorldAssetBrowserProps> = ({
           </Button>
         </DialogActions>
       </Dialog>
+
+      {replaceMesh !== undefined && (
+        <WorldReplaceMeshDialog
+          open={replacing}
+          onClose={() => setReplacing(false)}
+          selectionCount={selectionCount}
+          replaceMesh={replaceMesh}
+        />
+      )}
 
       {failure !== null && (
         <Typography

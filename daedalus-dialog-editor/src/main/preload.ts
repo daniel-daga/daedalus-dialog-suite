@@ -135,6 +135,9 @@ contextBridge.exposeInMainWorld('editorAPI', {
     return () => { ipcRenderer.removeListener('world:gmbtQuickTestFailed', listener); };
   },
   compileWorldAssets: () => ipcRenderer.invoke('world:compileAssets'),
+  // "Replace mesh…" (#419). No arguments: main shows the file dialog and
+  // picks the GMBT asset folder, so the renderer never names a path to write.
+  importWorldMesh: () => ipcRenderer.invoke('world:importMesh'),
   // VOB folders (VOB folders slice) — a virtual grouping kept beside the
   // world file, never in it; see zen-world's vobFolders.ts.
   getVobFolders: (worldPath: string) => ipcRenderer.invoke('world:getVobFolders', { worldPath }),

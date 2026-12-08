@@ -1032,7 +1032,7 @@ scope call, not a gap. If it is ever picked up the shape
 is a hand-off, never a writer of ours: export the mesh for Blender, take the
 re-export back, drive the compile step; the honest feature there validates and
 reports (plan §16.18), it does not own the mesh. The VOB-visual half is a
-different question and it is plan §16.42; the hand-off workflow around a world
+different question and it is §9, *"Replace mesh…"*; the hand-off workflow around a world
 mesh replace, and the decision of how much of it the app builds, is plan §16.46.
 
 Still open, and not to be reasoned about: whether the merge macro *preserves*
@@ -4232,6 +4232,31 @@ afresh and rebuilds the thumbnail queue, so the listing, the tags, the preview
 and a failed thumbnail all ask again, and the surface re-reads the world's
 visuals so a VOB placed from the uncompiled source draws. One run at a time,
 refused with no `gmbtProjectDir`, like the quick test.
+
+**"Replace mesh…" rides on that compile (#419).** A VOB's mesh is a name, not a
+blob — the geometry lives in the VFS — so replacing a prop's mesh is the compile
+above plus, for a new name, the existing `SetVobProp.visual`. The Assets panel's
+**Replace mesh…** is the seam between them: main shows the file dialog for a
+`.3DS` (`world:importMesh`, no payload, so the renderer never names a path to
+write) and `meshImport.ts` copies it into the GMBT project's **last asset folder
+in mount order**, under `Meshes/`, with every texture it names that lies beside
+it under `Textures/`; a name the folder already keeps, in any subfolder, is
+overwritten in place after a confirm rather than duplicated, because the VFS is
+one namespace by file name. Then the compile runs, and once it has finished the
+selection is given the bare upper-cased source name (`NW_CRATE.3DS`, as retail
+stores it) in one batch — the box refitted from the compiled mesh, one undo
+entry. `meshVisualTargets` (zen-world) picks who takes it: only a VOB whose
+visual already is a static mesh (`MULTI_RESOLUTION_MESH`, `MESH`); one already
+carrying the name, by source or compiled spelling, is left alone because the
+compile alone redrew it; `UNKNOWN`, decals, particle effects and models are
+refused and counted in the dialog. Textures the mesh names but that are not
+beside it are listed, not searched for — most are retail's and already mounted.
+**Decided by the maintainer, 2026-12-08:** the import writes only into the GMBT
+project's own asset folders — never a configured asset source the project does
+not own, never the install, and with no GMBT project the verb is refused — and
+giving a visual to a VOB that has none (plan §14.1 1.7) stays its own card.
+Whether the game's converter can convert **one** file, which would make this a
+seconds-long loop instead of a `--full` run, is unmeasured: plan §16.41 row 19.
 
 **Worlds come off the same source list.** `world:listWorlds` scans each
 configured source *as a folder* — `resolvedAssetRoots`, the list before an

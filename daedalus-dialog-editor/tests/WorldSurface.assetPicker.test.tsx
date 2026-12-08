@@ -54,8 +54,8 @@ jest.mock('../src/renderer/components/world/WorldViewport', () => {
 
 const api = makeWorldEditorApi();
 
-async function openWorld() {
-  const summary = { ...SUMMARY, vobIndex: vobIndex([[0, 0, 0], [10, 20, 30]]) };
+async function openWorld(index = vobIndex([[0, 0, 0], [10, 20, 30]])) {
+  const summary = { ...SUMMARY, vobIndex: index };
   api.openWorldDialog.mockResolvedValueOnce('C:/Gothic/NewWorld.zen' as never);
   api.openWorld.mockResolvedValueOnce(summary as never);
   api.getWorldMesh.mockResolvedValueOnce({ groups: [], bbox: summary.bbox } as never);
@@ -171,5 +171,80 @@ describe('the Assets panel as a picker', () => {
     fireEvent.click(await screen.findByTestId('world-place-vob'));
 
     expect(screen.getByTestId('world-place-use-previewed')).toBeDisabled();
+  });
+});
+
+describe('Replace mesh… (#419)', () => {
+  /** Three VOBs: one with another mesh, one already carrying the crate under
+   *  its compiled name, and one with no visual object at all (§14.1 1.7). */
+  async function openMixedWorld() {
+    await openWorld(vobIndex(
+      [[0, 0, 0], [10, 20, 30], [40, 50, 60]], 'zCVob', undefined, undefined,
+      ['BARREL.3DS', 'NW_CRATE.MRM', ''],
+    ));
+    act(() => {
+      useWorldStore.getState().selectVob(0);
+      useWorldStore.getState().toggleVob(1);
+      useWorldStore.getState().toggleVob(2);
+    });
+    fireEvent.click(screen.getByTestId('world-panel-assets'));
+  }
+
+  it('imports, compiles, then gives the mesh to the selected VOBs that can take it', async () => {
+    api.listWorldAssets.mockResolvedValue([] as never);
+    api.importWorldMesh.mockResolvedValueOnce({
+      visual: 'NW_CRATE.3DS',
+      copied: ['C:/mod/assets/Meshes/NW_CRATE.3DS'],
+      missingTextures: ['NW_RETAIL_WOOD.TGA'],
+    } as never);
+    await openMixedWorld();
+
+    fireEvent.click(await screen.findByTestId('world-asset-replace-mesh'));
+    await act(async () => { fireEvent.click(await screen.findByTestId('world-asset-replace-mesh-confirm')); });
+
+    // One op, for the one VOB that has a mesh to rename and is not already
+    // the crate; written only once the compile has finished, so the box is
+    // fitted from the compiled mesh rather than from nothing.
+    await waitFor(() => expect(api.applyWorldOps).toHaveBeenCalledTimes(1));
+    const [ops] = api.applyWorldOps.mock.calls[0] as unknown as [WorldOp[]];
+    expect(ops).toEqual([expect.objectContaining({
+      op: 'SetVobProp', vob: 0, from: { visual: 'BARREL.3DS' }, to: { visual: 'NW_CRATE.3DS' },
+    })]);
+    expect(api.compileWorldAssets).toHaveBeenCalledTimes(1);
+    expect(api.compileWorldAssets.mock.invocationCallOrder[0])
+      .toBeLessThan(api.getVisualBounds.mock.invocationCallOrder[0]);
+
+    const outcome = await screen.findByTestId('world-asset-replace-mesh-outcome');
+    expect(outcome).toHaveTextContent('NW_CRATE.3DS given to 1 VOB');
+    expect(outcome).toHaveTextContent('1 already carried it');
+    expect(outcome).toHaveTextContent('1 has no mesh to replace');
+    expect(outcome).toHaveTextContent('NW_RETAIL_WOOD.TGA');
+  });
+
+  it('compiles nothing and writes nothing when the file dialog is cancelled', async () => {
+    api.listWorldAssets.mockResolvedValue([] as never);
+    api.importWorldMesh.mockResolvedValueOnce(null as never);
+    await openMixedWorld();
+
+    fireEvent.click(await screen.findByTestId('world-asset-replace-mesh'));
+    await act(async () => { fireEvent.click(await screen.findByTestId('world-asset-replace-mesh-confirm')); });
+
+    await waitFor(() => expect(api.importWorldMesh).toHaveBeenCalledTimes(1));
+    expect(api.compileWorldAssets).not.toHaveBeenCalled();
+    expect(api.applyWorldOps).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByTestId('world-asset-replace-mesh-dialog')).not.toBeInTheDocument());
+  });
+
+  it('shows the refusal and writes nothing when the import or the compile fails', async () => {
+    api.listWorldAssets.mockResolvedValue([] as never);
+    api.importWorldMesh.mockResolvedValueOnce({ visual: 'NW_CRATE.3DS', copied: [], missingTextures: [] } as never);
+    api.compileWorldAssets.mockRejectedValueOnce(new Error('gmbt compile exited with code 1') as never);
+    await openMixedWorld();
+
+    fireEvent.click(await screen.findByTestId('world-asset-replace-mesh'));
+    await act(async () => { fireEvent.click(await screen.findByTestId('world-asset-replace-mesh-confirm')); });
+
+    expect(await screen.findByTestId('world-asset-replace-mesh-error')).toHaveTextContent('exited with code 1');
+    expect(api.applyWorldOps).not.toHaveBeenCalled();
   });
 });

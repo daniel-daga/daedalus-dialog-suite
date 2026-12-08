@@ -1025,6 +1025,9 @@ export const mockEditorAPI: EditorAPI = {
   async compileWorldAssets(): Promise<never> {
     throw new Error('No world is open');
   },
+  async importWorldMesh(): Promise<never> {
+    throw new Error('No world is open');
+  },
   async startGmbtQuickTest(): Promise<never> {
     throw new Error('No world is open');
   },

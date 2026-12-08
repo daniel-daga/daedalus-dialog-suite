@@ -16,7 +16,7 @@ import {
   duplicateVobs, emptyVobFolders,
   matchVobs,
   multiplyRotation, placeBounds, placementCollision, placementFocusName, rotationAbout, rotationAboutUp,
-  landedPaths, reparentVob, reparentVobs, rotateSubtrees, rotateSubtreeTo, subtreeMembers, setVobClassProp, setVobProp, setVobProps,
+  landedPaths, reparentVob, reparentVobs, rotateSubtrees, rotateSubtreeTo, subtreeMembers, setVobClassProp, setVobProp, setVobProps, meshVisualTargets,
   topLevelVobs,
   translateSubtrees, vobAtIndexPath, vobExtentOf, vobIndexPath,
   type AuthorableVobClass, type ClassProps, type ContainerEntry, type NewVob, type ReadProps,
@@ -48,6 +48,7 @@ import WorldFolderTree from './WorldFolderTree';
 import ItemLocatorPanel from './ItemLocatorPanel';
 import WorldPropertyGrid from './WorldPropertyGrid';
 import WorldAssetBrowser from './WorldAssetBrowser';
+import type { MeshReplaceOutcome } from './WorldReplaceMeshDialog';
 import WorldAssetPreview, { NAME_OF, isPlaceableVisual } from './WorldAssetPreview';
 import WaypointPanel from './WaypointPanel';
 import WorldVobContextMenu from './WorldVobContextMenu';
@@ -1716,9 +1717,9 @@ const WorldSurface: React.FC<WorldSurfaceProps> = ({ hidden = false }) => {
    * from. Every other property leaves the box alone, and passes no bounds at
    * all — which is what the binding requires.
    */
-  const handleEditProps = useCallback(async (props: VobProps) => {
-    const { summary: current, selection: selected } = useWorldStore.getState();
-    if (current === null || selected.length === 0) return;
+  const editVobProps = useCallback(async (vobs: readonly number[], props: VobProps) => {
+    const { summary: current } = useWorldStore.getState();
+    if (current === null || vobs.length === 0) return;
 
     let bounds = null;
     if (props.visual !== undefined) {
@@ -1734,8 +1735,12 @@ const WorldSurface: React.FC<WorldSurfaceProps> = ({ hidden = false }) => {
     // goes through and undo and redo reach on their own — so there is nothing
     // to do here afterwards. It used to be a hand-written fetch on this line,
     // and that is exactly why undo left the old mesh on screen.
-    await commitOps(setVobProps(vobModelOf(current).reader, selected, props, bounds));
+    await commitOps(setVobProps(vobModelOf(current).reader, vobs, props, bounds));
   }, [commitOps, boundsOf]);
+  const handleEditProps = useCallback(
+    (props: VobProps) => editVobProps(useWorldStore.getState().selection, props),
+    [editVobProps],
+  );
 
   /** The Assets panel's "Use as visual" (§16.26 row 1): the previewed mesh's
    *  bare name, written to the whole selection through the same path as the
@@ -1743,6 +1748,34 @@ const WorldSurface: React.FC<WorldSurfaceProps> = ({ hidden = false }) => {
   const useAssetAsVisual = useCallback((name: string) => {
     void handleEditProps({ visual: name });
   }, [handleEditProps]);
+
+  /**
+   * "Replace mesh…" (#419, architecture/level-editor.md §9): import a `.3DS` into the
+   * GMBT project, compile, remount, and give the mesh to the selection.
+   *
+   * The selection is read once the compile has finished — the compile dialog
+   * is modal, so it is the one the user started from — and the bounds the op
+   * refits the box with are read then too, from the compiled mesh. Only VOBs
+   * whose visual is a static mesh take it (`meshVisualTargets`); a VOB already
+   * carrying it needs nothing, because the compile alone redrew it. A cancelled
+   * file dialog is null, and nothing is compiled.
+   */
+  const replaceMesh = useCallback(async (): Promise<MeshReplaceOutcome | null> => {
+    const imported = await window.editorAPI.importWorldMesh();
+    if (imported === null) return null;
+    await compileAssets();
+    const { summary: current, selection: selected } = useWorldStore.getState();
+    const targets = current === null
+      ? { targets: [], unchanged: [], refused: [] }
+      : meshVisualTargets(vobModelOf(current).reader, selected, imported.visual);
+    await editVobProps(targets.targets, { visual: imported.visual });
+    return {
+      ...imported,
+      assigned: targets.targets.length,
+      unchanged: targets.unchanged.length,
+      refused: targets.refused.length,
+    };
+  }, [compileAssets, editVobProps]);
 
   /**
    * A class field change from the grid — the primary VOB alone.
@@ -2957,6 +2990,8 @@ const WorldSurface: React.FC<WorldSurfaceProps> = ({ hidden = false }) => {
                     searchAssets={searchAssets}
                     resolveAssets={resolveAssets}
                     compileAssets={compileAssets}
+                    replaceMesh={summary === null ? undefined : replaceMesh}
+                    selectionCount={selection.length}
                     onPreview={setSelectedAsset}
                     thumbnails={thumbnails ?? undefined}
                     catalog={assetCatalogProps}

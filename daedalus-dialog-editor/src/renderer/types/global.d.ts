@@ -17,6 +17,7 @@ export type {
   DecodedTexture,
   VfsEntry,
   VfsSearch,
+  MeshImportResult,
   WaynetPayload,
   PortalFindingsPayload,
   WorldOp,
@@ -297,6 +298,12 @@ export interface EditorAPI {
   /** `gmbt compile --full` in the project's GMBT folder, then the VFS remounted
    *  (#296). Rejects with GMBT's exit code and its last output. */
   compileWorldAssets: () => Promise<void>;
+  /** "Replace mesh…" (#419): main asks for a `.3DS`, then copies it — and the
+   *  textures it names that lie beside it — into the GMBT project's last asset
+   *  folder, confirming first when that overwrites a file. Null when the file
+   *  dialog or the confirmation was cancelled. Compiles nothing: the caller
+   *  runs `compileWorldAssets` next. */
+  importWorldMesh: () => Promise<MeshImportResult | null>;
   /** The `<worldname>.folders.json` sidecar — user-created, editor-only VOB
    *  groupings kept beside the world file, never in it. */
   getVobFolders: (worldPath: string) => Promise<VobFolders>;
