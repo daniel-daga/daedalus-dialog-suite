@@ -291,6 +291,15 @@ the preview is not claimed as an exact engine reproduction.
   against retail assets, and ranged weapons are not drawn at all: the slice
   takes the form's first melee equip. A retail `HUMANS.MDH` and one in-app look
   settle the node name and the grip offset.
+  **What to look for (#536, 2026-12-08):** a standing NPC in the game carries
+  its weapons sheathed, not in hand. The engine's item slots are, from its
+  `oCNpc` node names and not yet seen in a retail `HUMANS.MDH`: `ZS_SWORD`
+  (one-handed), `ZS_LONGSWORD` (two-handed), `ZS_BOW`, `ZS_CROSSBOW`, and
+  `ZS_RIGHTHAND` / `ZS_LEFTHAND` only while a weapon is drawn. If the retail
+  hierarchy has them, the preview should hang each equip on its sheath slot by
+  item kind — which is also what draws ranged weapons — and name a missing
+  slot in `missing` rather than fall back to the hand. The maintainer checks
+  the retail asset before anything is rebuilt (2026-12-08).
 - **Animation (#311):** selecting “Scrub idle animation” loads the `S_IDLE`
   `.MAN` referenced by the model's `.MDS` script and samples its frames through
   the existing skinning path. The normalized frame slider and native fixture
