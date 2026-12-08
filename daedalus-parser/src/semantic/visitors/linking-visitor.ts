@@ -738,8 +738,10 @@ export class LinkingVisitor {
       this.recordCallSite(call);
     };
     if (rootCall) record(rootCall);
-    // Pre-order, one level at a time: a child that is a call is recorded and
-    // not descended (a call never holds a call); any other child is descended.
+    // Pre-order over the whole subtree: every call is recorded, and the walk
+    // descends into calls like into any other node, so a call nested in
+    // another's arguments is recorded too. Nesting is bounded by `open` in
+    // `record`, not by the walk: it throws past `MAX_NESTING_DEPTH`.
     // The walk counts its own depth and stops when it climbs back to the
     // root, because `gotoParent()` from the root would move the caller's cursor
     // out of the subtree it owns. Depth, not byte range: a statement whose `;`

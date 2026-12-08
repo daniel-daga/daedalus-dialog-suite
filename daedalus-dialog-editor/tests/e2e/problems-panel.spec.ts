@@ -280,6 +280,13 @@ test.describe('Problems panel: a world finding', () => {
     // The surface took the request and framed the polygon: a jump that does
     // not land is reported, not swallowed.
     expect(warnings.filter((text) => text.includes('Could not jump'))).toEqual([]);
+    // ...and the camera now looks at the portal's middle, not merely at the
+    // World view (#578). ZenGin space, as the finding's corners are.
+    const target = () => page.evaluate(() => (window as unknown as {
+      __worldViewport?: { cameraTarget: () => [number, number, number] };
+    }).__worldViewport?.cameraTarget() ?? null);
+    await expect.poll(async () => (await target())?.map((value) => Math.round(value)) ?? null)
+      .toEqual([10, 50, 50]);
   });
 });
 

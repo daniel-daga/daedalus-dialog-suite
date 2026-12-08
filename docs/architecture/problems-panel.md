@@ -114,24 +114,34 @@ Four decisions worth keeping:
 
 ## Navigation
 
-`runRules` enriches each function-based problem with the dialog that owns its
-`information`/`condition` function, so clicking any problem navigates to a
-dialog via `useNavigation().navigateToDialog(dialogName, functionName)`. A
-problem with only a standalone function falls back to `navigateToSymbol`. A
-portal finding is the one world locus, with no file to open. Its row click stays
-in Problems like every other (#560) and the details pane shows the world file
-and the waypoint, VOB or polygon the locus carries. Where `worldFocusOf` answers
-a focus, the pane's **Show in World** button requests it on the world store and
+A row click never leaves Problems (#560). It opens the finding's details pane in
+place — the Dialog Editor's file stays as it was and nothing is opened — and
+**Back to problems** returns to the filtered list.
+
+For a script finding the pane shows the file and whatever the locus carries: the
+NPC, the dialog, the function, the line and the waypoint. `runRules` fills in the
+dialog from the one that owns the finding's `information`/`condition` function,
+so a finding inside a dialog's function names its dialog even when the rule
+only knew the function. A `parse-error` re-parses the file from disk
+(`parseDialogFile`) to list every error location. The way out is `ScriptFileActions`: **Edit externally** opens the
+original in the system's application for `.d` files, and **Reload file**
+re-indexes it and rescans. Reload replaces the file's model only when the file
+is not open in an editor, so an open file's unsaved edits survive it.
+
+A world finding has no file to open. The pane shows the world file and the
+waypoint, VOB or polygon the locus carries. Where `worldFocusOf` answers a
+focus, the pane's **Show in World** button requests it on the world store and
 switches to the World view (#565); the button is disabled, with the reason,
 while no world is open, and absent for a locus with nothing to frame.
 
-Both navigators search the merged semantic model, which only covers files that
-have been opened — and `waypoint-not-in-world` and `duplicate-spawn` take their sites
-from the whole-project index pass, so its function routinely lives in a
-file no model was ever built for. When neither navigator resolves, the click
-falls back to `problem.filePath`, the one thing every script problem carries: the
-panel opens that file, selects the function and switches to the dialog view.
-Without it the click is a no-op on a view that occupies the whole main area.
+**Only portal findings produce a world locus today**, and only with a polygon
+and its corners. `worldFocusOf` and the details pane also handle a waypoint and
+a VOB locus, but no rule emits one yet, so those branches are covered by Jest
+alone (`ProblemDetails.world.test.tsx`, and the surface's own focus tests in
+`WorldSurface.editing.properties.test.tsx`). The first rule that emits one owes
+the end-to-end spec that drives it. The portal path is covered end to end in
+`tests/e2e/problems-panel.spec.ts`, down to the camera target the jump leaves
+(#578).
 
 ## Source lines
 
