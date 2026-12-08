@@ -231,9 +231,19 @@ test.describe('World surface UI workflows in a real window', () => {
     await page.getByTestId('world-vob-row-3').click({ button: 'right' });
     await page.getByTestId('world-context-duplicate').click();
     await expect(page.getByText('ITEM_SWORD_01')).toHaveCount(2);
+    // The duplicate is done once it has selected its copy — only after the
+    // re-read and the visuals. Clicking before that let the late selection land
+    // after the delete below and reopen the tree it had just shut.
+    await expect(page.locator('[role="treeitem"][aria-selected="true"]', { hasText: 'ITEM_SWORD_01' }))
+      .toHaveCount(1);
+    await expect(page.getByTestId('world-vob-row-3')).toHaveAttribute('aria-selected', 'false');
 
     await page.getByTestId('world-vob-row-3').click();
     await page.keyboard.press('Delete');
+    // A delete renumbers, so the tree drops its expansion and the root has to
+    // be reopened before the one sword left can be counted.
+    await expect(page.getByTestId(ROOT_VOB_ROW)).toHaveAttribute('aria-expanded', 'false');
+    await page.getByTestId('world-vob-toggle-0').click();
     await expect(page.getByText('ITEM_SWORD_01')).toHaveCount(1);
 
     // The re-read retries the failed names, and the viewport exposes no promise
