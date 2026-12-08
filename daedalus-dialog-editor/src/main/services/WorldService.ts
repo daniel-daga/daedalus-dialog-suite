@@ -65,7 +65,11 @@ export interface WorldServiceOptions {
 interface Pending {
   reject: (reason: Error) => void;
   resolve: (value: never) => void;
-  timer: NodeJS.Timeout;
+  /**
+   * Armed only once the worker reaches this request — see `armHead`. Null
+   * while it waits behind another one.
+   */
+  timer: NodeJS.Timeout | null;
   /** When `timer` fires — a close that waits a write out waits no longer. */
   deadline: number;
   op: WorldWorkerOp;
@@ -76,6 +80,18 @@ interface Pending {
 /** The requests that write to disk. Killing the worker inside one loses the
  *  write, so `close()` lets one that is in flight finish (#566). */
 const DISK_WRITES: ReadonlySet<WorldWorkerOp> = new Set<WorldWorkerOp>(['save']);
+
+/** A write a closed worker is kept alive for, and what the worker still has to
+ *  get through before it reaches it. */
+interface Draining {
+  id: string;
+  /** The write. Its `timer` is the drain's: armed for whichever request the
+   *  worker is inside, the write's own once `ahead` is empty. */
+  pending: Pending;
+  /** Requests posted before the write, already rejected to their callers, that
+   *  the synchronous worker still runs first — oldest first. */
+  ahead: string[];
+}
 
 export class WorldService {
   private worker: WorldWorker | null = null;
@@ -88,9 +104,9 @@ export class WorldService {
   private failure: WorkerRequestError | null = null;
   /** The worker's latest phase message identifies its synchronous call. */
   private activeRequestId: string | null = null;
-  /** Closed workers still finishing a write, each with the request it is
-   *  inside — see `close`. No longer `this.worker`: nothing new reaches them. */
-  private draining = new Map<WorldWorker, { id: string; pending: Pending }>();
+  /** Closed workers still finishing a write — see `close`. No longer
+   *  `this.worker`: nothing new reaches them. */
+  private draining = new Map<WorldWorker, Draining>();
   // The authoritative history (§7). A batch is one entry. Both stacks belong to
   // the world that is open: an op addresses a VOB by its index path down *that*
   // world's tree, and replayed against the next one it would resolve to
@@ -189,6 +205,21 @@ export class WorldService {
   openWorldPath(): string {
     if (this.worldPath === null) throw new Error('No world is open');
     return this.worldPath;
+  }
+
+  /**
+   * Which open this is: changes with every `openWorld` and `close`, never
+   * between. What a save names to say *which* world it means (`saveWorld`).
+   */
+  openWorldId(): number {
+    if (this.worldPath === null) throw new Error('No world is open');
+    return this.generation;
+  }
+
+  private assertStillOpen(worldId: number | undefined): void {
+    if (worldId !== undefined && worldId !== this.generation && this.failure === null) {
+      throw new Error('The world this save was asked for is no longer open');
+    }
   }
 
   openAssetSources(): readonly string[] {
@@ -378,9 +409,16 @@ export class WorldService {
    *
    * Main passes the path returned by `openWorldPath`; renderer IPC never names
    * a target. The native writer performs the replacement atomically.
+   *
+   * @param worldId `openWorldId()` as it was when the save was asked for. Main
+   * reads the path, awaits a path check, and only then gets here — and the save
+   * may wait behind another in the queue — so the world the worker holds by the
+   * time this runs need not be the one whose path it was given (#575). A world
+   * opened in between is refused rather than written over the old one's file.
    */
-  saveWorld(targetPath: string): Promise<void> {
+  saveWorld(targetPath: string, worldId?: number): Promise<void> {
     return this.serialized(async () => {
+      this.assertStillOpen(worldId);
       await this.requestOnOpenWorld<null>('save', { targetPath });
     });
   }
@@ -393,8 +431,10 @@ export class WorldService {
    * on screen. The history stays — it addresses the tree the worker holds, and
    * that has not changed — and so does the generation: nothing was reopened.
    */
-  saveWorldAs(targetPath: string): Promise<void> {
+  saveWorldAs(targetPath: string, worldId?: number): Promise<void> {
     return this.serialized(async () => {
+      // `saveWorld` says why; here main has also waited out a file dialog.
+      this.assertStillOpen(worldId);
       const generation = this.generation;
       await this.requestOnOpenWorld<null>('save', { targetPath });
       if (this.generation === generation) this.worldPath = targetPath;
@@ -481,31 +521,37 @@ export class WorldService {
    * End the open world and its worker.
    *
    * Everything waiting is rejected and the worker is killed — except a write
-   * that is already in flight (#566). `terminate()` is a SIGKILL, and since the
-   * worker became a process (#543) it lands in the middle of the native
-   * `saveWorld`: the save is lost, its `<target>.tmp` is left behind, and the
-   * caller is told only that the world was closed. So that one request stays
-   * pending on a worker that is otherwise let go: its caller gets the real
-   * answer, and the worker is killed once it has given it. The wait is bounded
-   * by the request's own timeout, which still kills a wedged worker.
+   * (#566, #575). `terminate()` is a SIGKILL, and since the worker became a
+   * process (#543) it lands in the middle of the native `saveWorld`: the save
+   * is lost, its `<target>.tmp` is left behind, and the caller is told only
+   * that the world was closed. So that one request stays pending on a worker
+   * that is otherwise let go: its caller gets the real answer, and the worker
+   * is killed once it has given it.
    *
-   * "In flight" is the oldest pending request: the worker is synchronous and
-   * answers in the order it was posted to, so everything behind it has not
-   * started. Those are still rejected, and the worker dies before it gets far
-   * with them — they are reads, because writes are `serialized` and the next
-   * one is not posted until this one answers, by which time it is refused.
+   * The write need not be the request the worker is inside. A read posted
+   * before it is still run first — the worker is synchronous and answers in
+   * the order it was posted to — so its caller is told the world closed, and
+   * the worker is let get through it. The wait is bounded the way any request
+   * is (`armHead`): each request ahead, then the write, gets the timeout from
+   * when the worker reaches it, and one that runs out kills a wedged worker.
+   * There is at most one write: they are `serialized`, and the next is not
+   * posted until this one answers, by which time it is refused.
    */
   close(): void {
     const worker = this.worker;
-    const oldest = this.pending.entries().next().value;
-    if (worker !== null && oldest !== undefined && DISK_WRITES.has(oldest[1].op)) {
-      const [id, pending] = oldest;
+    const ids = [...this.pending.keys()];
+    const writeAt = ids.findIndex((id) => DISK_WRITES.has(this.pending.get(id)!.op));
+    if (worker !== null && writeAt !== -1) {
+      const id = ids[writeAt];
+      const pending = this.pending.get(id)!;
+      const head = this.pending.get(ids[0])!;
       this.pending.delete(id);
-      clearTimeout(pending.timer);
-      pending.timer = setTimeout(() => this.settleDraining(worker, (write) => write.reject(new WorkerRequestError(
-        `${write.op} did not answer in ${this.requestTimeoutMs} ms — the world worker was stopped`, 'world-timeout',
-      ))), Math.max(0, pending.deadline - Date.now()));
-      this.draining.set(worker, { id, pending });
+      if (pending.timer !== null) clearTimeout(pending.timer);
+      const kept: Draining = { id, pending, ahead: ids.slice(0, writeAt) };
+      this.draining.set(worker, kept);
+      this.armDrain(worker, kept, head.timer === null
+        ? this.requestTimeoutMs
+        : Math.max(0, head.deadline - Date.now()));
     }
     this.failure ??= new WorkerRequestError('The world was closed', 'world-closed');
     this.rejectAll(this.failure);
@@ -527,19 +573,41 @@ export class WorldService {
     this.worker = null;
   }
 
+  /** Time the request a draining worker is inside: one ahead of the write, or
+   *  the write itself. */
+  private armDrain(worker: WorldWorker, kept: Draining, ms: number): void {
+    if (kept.pending.timer !== null) clearTimeout(kept.pending.timer);
+    kept.pending.deadline = Date.now() + ms;
+    kept.pending.timer = setTimeout(() => this.settleDraining(worker, (write) => write.reject(new WorkerRequestError(
+      kept.ahead.length === 0
+        ? `${write.op} did not answer in ${this.requestTimeoutMs} ms — the world worker was stopped`
+        : `${write.op} never ran: the request ahead of it did not answer in ${this.requestTimeoutMs} ms — the world worker was stopped`,
+      'world-timeout',
+    ))), ms);
+  }
+
   /** Answer the write a closed worker was kept alive for, and end the worker. */
   private settleDraining(worker: WorldWorker, settle: (write: Pending) => void): void {
     const kept = this.draining.get(worker);
     if (kept === undefined) return;
     this.draining.delete(worker);
-    clearTimeout(kept.pending.timer);
+    if (kept.pending.timer !== null) clearTimeout(kept.pending.timer);
     settle(kept.pending);
     void worker.terminate();
   }
 
   private handleDrainingMessage(worker: WorldWorker, message: WorldWorkerResponse): void {
     const kept = this.draining.get(worker);
-    if (kept === undefined || kept.id !== message.id) return;
+    if (kept === undefined) return;
+    if (kept.id !== message.id) {
+      // A request ahead of the write has finished, so the worker has moved on
+      // to the next one — and its clock starts now.
+      if ('ok' in message && kept.ahead[0] === message.id) {
+        kept.ahead.shift();
+        this.armDrain(worker, kept, this.requestTimeoutMs);
+      }
+      return;
+    }
     if (!('ok' in message)) {
       kept.pending.phase = message.phase;
       return;
@@ -610,7 +678,6 @@ export class WorldService {
 
     return new Promise<T>((resolve, reject) => {
       const id = randomUUID();
-      const timer = setTimeout(() => this.handleTimeout(op), this.requestTimeoutMs);
 
       const requestedWorldPath = op === 'open'
         && payload !== null
@@ -622,14 +689,33 @@ export class WorldService {
       this.pending.set(id, {
         resolve: resolve as (value: never) => void,
         reject,
-        timer,
-        deadline: Date.now() + this.requestTimeoutMs,
+        timer: null,
+        deadline: 0,
         op,
         worldPath: requestedWorldPath,
         phase: op,
       });
       this.worker!.postMessage({ id, op, payload });
+      this.armHead();
     });
+  }
+
+  /**
+   * Start the timeout of the request the worker is inside, if it has none yet.
+   *
+   * The worker is synchronous and answers in the order it was posted to, so
+   * that request is the oldest pending one, and every other one is waiting
+   * behind it. Their clocks start when the worker reaches them (#575). Timed
+   * from the post instead, a save queued behind a slow read spent its budget
+   * waiting and was SIGKILLed in the middle of a write that had only just
+   * begun — the one thing `close` goes out of its way not to do. A wedged
+   * request is still caught: it is the head, and its own clock runs out.
+   */
+  private armHead(): void {
+    const head = this.pending.values().next().value as Pending | undefined;
+    if (head === undefined || head.timer !== null) return;
+    head.deadline = Date.now() + this.requestTimeoutMs;
+    head.timer = setTimeout(() => this.handleTimeout(head.op), this.requestTimeoutMs);
   }
 
   private handleMessage(message: WorldWorkerResponse): void {
@@ -647,7 +733,8 @@ export class WorldService {
 
     this.pending.delete(message.id);
     if (this.activeRequestId === message.id) this.activeRequestId = null;
-    clearTimeout(pending.timer);
+    if (pending.timer !== null) clearTimeout(pending.timer);
+    this.armHead();
     if (message.ok) pending.resolve(message.result as never);
     else pending.reject(new Error(message.error));
   }
@@ -673,6 +760,10 @@ export class WorldService {
    * still running. `exit` arrives asynchronously,
    * after the next `openWorld` may already have started a successor, which is
    * why the handlers registered in `startWorker` are scoped to their own worker.
+   *
+   * Only the request the worker is inside has a running clock (`armHead`), so
+   * this is never one request's timeout killing a save that was still within
+   * its own (#575).
    */
   private handleTimeout(op: WorldWorkerOp): void {
     if (this.failure !== null) return;
@@ -709,7 +800,7 @@ export class WorldService {
 
   private rejectAll(error: WorkerRequestError): void {
     for (const pending of this.pending.values()) {
-      clearTimeout(pending.timer);
+      if (pending.timer !== null) clearTimeout(pending.timer);
       pending.reject(error);
     }
     this.pending.clear();

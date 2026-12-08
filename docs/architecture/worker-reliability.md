@@ -208,10 +208,29 @@ a timeout's `terminate()` is a SIGKILL that ends a wedged native call, where a
 thread's only interrupted JavaScript.
 
 The same SIGKILL is why `WorldService.close()` does not terminate under a save
-that is in flight (#566): a thread's `terminate()` let the synchronous native
-write finish, a process's does not. Close rejects everything queued, keeps that
-one request pending on the worker it has otherwise let go, and kills the worker
-when the save answers — or when the save's own timeout runs out.
+(#566): a thread's `terminate()` let the synchronous native write finish, a
+process's does not. Close rejects every other request, keeps the save pending
+on the worker it has otherwise let go — whether the worker is already inside it
+or still running a read posted before it (#575) — and kills the worker when the
+save answers, or when a timeout runs out.
+
+The world worker's timeout runs from when the worker **reaches** a request,
+not from when it was posted (#575). The worker is synchronous and FIFO, so only
+the oldest pending request has a running clock; the rest start theirs as it
+answers. Timed from the post, a save queued behind a slow read spent its budget
+waiting and was SIGKILLed a moment into the write. A wedged request is still
+caught — it is the head, and its own clock runs out. The parser pools keep
+per-post timers: their workers take one request at a time, so post and start
+coincide.
+
+A world save names the open it was asked for (`openWorldId()`), because main
+reads the open path, awaits a path check and may queue behind another save
+before the write is posted. A world opened in between is refused, not written
+over the previous world's file (#575).
+
+The world-close process tests gate the stub worker on `<world>/<op>.hold`
+files and wait for its phase message, instead of sleeping into a fixed-length
+save — a sleep that a slow CI machine can outrun.
 
 `utilityProcess` was the other option and was not taken: it exists only inside a
 ready Electron app, so every one of the pool-lifecycle tests would have had to

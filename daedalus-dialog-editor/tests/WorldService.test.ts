@@ -61,6 +61,9 @@ class FakeWorker implements WorldWorker {
  *  microtask after the call. A macrotask boundary lets the queue drain. */
 const tick = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
 
+/** `tick` under fake timers: enough microtasks for a serialized edit to post. */
+const flush = async () => { for (let i = 0; i < 10; i += 1) await Promise.resolve(); };
+
 function makeService(timeoutMs?: number) {
   const worker = new FakeWorker();
   const service = new WorldService({
@@ -369,6 +372,44 @@ describe('WorldService', () => {
 
       await expect(mesh).rejects.toThrow(WorkerRequestError);
       await expect(visuals).rejects.toThrow(WorkerRequestError);
+      expect(worker.terminated).toBe(true);
+      service.close();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // #575: the clock used to start when a request was posted, so a save queued
+  // behind a slow read spent its budget waiting and was killed mid-write.
+  test('a request\'s timeout runs from when the worker starts it, not from when it was queued', async () => {
+    jest.useFakeTimers();
+    try {
+      const { worker, service } = await openedService(50);
+
+      const mesh = service.getWorldMesh();
+
+      void mesh.catch(() => undefined);
+      jest.advanceTimersByTime(40);
+      const saved = service.saveWorld(OPEN.worldPath);
+      void saved.catch(() => undefined);
+      await flush();
+      const waynet = service.getWaynet();
+      void waynet.catch(() => undefined);
+      jest.advanceTimersByTime(5);
+      worker.reply('worldMesh', { groups: [], bbox: [] });
+      await expect(mesh).resolves.toBeDefined();
+
+      // 51 ms after the save was posted, 46 ms after the worker reached it.
+      jest.advanceTimersByTime(46);
+      expect(worker.terminated).toBe(false);
+      worker.replyLast('save', null);
+      await expect(saved).resolves.toBeUndefined();
+
+      // The read behind it starts its own clock now, and a wedge still ends it.
+      jest.advanceTimersByTime(49);
+      expect(worker.terminated).toBe(false);
+      jest.advanceTimersByTime(2);
+      await expect(waynet).rejects.toMatchObject({ kind: 'world-timeout' });
       expect(worker.terminated).toBe(true);
       service.close();
     } finally {
@@ -1047,17 +1088,122 @@ describe('the op log', () => {
     await expect(saved).rejects.toThrow('during save for "C:/Gothic/NewWorld.zen" at save');
   });
 
-  test('close does not wait for a read, or for a save queued behind one', async () => {
+  // #575: "in flight" used to mean only the oldest request, so a save posted
+  // behind a read that had not answered yet was rejected and its worker killed.
+  test('close lets a save queued behind a read finish, and still rejects the read', async () => {
     const { worker, service } = await openedService();
 
     const mesh = service.getWorldMesh();
-    const saved = service.saveWorld('C:/Gothic/NewWorld.zen');
+
+    void mesh.catch(() => undefined);
+    const saved = service.saveWorld(OPEN.worldPath);
+    void saved.catch(() => undefined);
     await tick();
+    const after = service.getWaynet();
+    void after.catch(() => undefined);
     service.close();
 
-    expect(worker.terminated).toBe(true);
+    expect(worker.terminated).toBe(false);
     await expect(mesh).rejects.toMatchObject({ kind: 'world-closed' });
-    await expect(saved).rejects.toMatchObject({ kind: 'world-closed' });
+    await expect(after).rejects.toMatchObject({ kind: 'world-closed' });
+
+    // The worker still answers the read it was already given; nobody is told.
+    worker.reply('worldMesh', { groups: [], bbox: [] });
+    expect(worker.terminated).toBe(false);
+    worker.replyLast('save', null);
+    await expect(saved).resolves.toBeUndefined();
+    expect(worker.terminated).toBe(true);
+  });
+
+  test('a save kept behind a read that never answers is failed by the read\'s timeout', async () => {
+    jest.useFakeTimers();
+    try {
+      const { worker, service } = await openedService(50);
+
+      const mesh = service.getWorldMesh();
+
+      void mesh.catch(() => undefined);
+      const saved = service.saveWorld(OPEN.worldPath);
+      void saved.catch(() => undefined);
+      await flush();
+      jest.advanceTimersByTime(30);
+      service.close();
+      void mesh.catch(() => undefined);
+
+      // The read had 20 ms left, and that is all the wait it gets.
+      jest.advanceTimersByTime(19);
+      expect(worker.terminated).toBe(false);
+      jest.advanceTimersByTime(2);
+      await expect(saved).rejects.toMatchObject({ kind: 'world-timeout' });
+      expect(worker.terminated).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('a save kept behind a read gets its own full timeout once the read answers', async () => {
+    jest.useFakeTimers();
+    try {
+      const { worker, service } = await openedService(50);
+
+      const mesh = service.getWorldMesh();
+
+      void mesh.catch(() => undefined);
+      const saved = service.saveWorld(OPEN.worldPath);
+      void saved.catch(() => undefined);
+      await flush();
+      service.close();
+      void mesh.catch(() => undefined);
+
+      jest.advanceTimersByTime(40);
+      worker.reply('worldMesh', { groups: [], bbox: [] });
+      // 89 ms after it was posted, 49 ms into its own run.
+      jest.advanceTimersByTime(49);
+      expect(worker.terminated).toBe(false);
+      worker.replyLast('save', null);
+      await expect(saved).resolves.toBeUndefined();
+      expect(worker.terminated).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // #575: main reads the open path, awaits a path check, then saves. A world
+  // opened in between would otherwise be written over the file it named.
+  test('a save asked for one world is refused once another has been opened', async () => {
+    const { worker, service } = await openedService();
+    const world = service.openWorldId();
+    const target = service.openWorldPath();
+
+    const reopened = service.openWorld({ ...OPEN, worldPath: 'C:/Gothic/OldWorld.zen' });
+    worker.replyLast('open', { ...SUMMARY, worldPath: 'C:/Gothic/OldWorld.zen' });
+    await reopened;
+
+    await expect(service.saveWorld(target, world)).rejects.toThrow(/no longer open/i);
+    await expect(service.saveWorldAs('C:/Gothic/Copy.zen', world)).rejects.toThrow(/no longer open/i);
+    expect(worker.sent.filter((m) => m.op === 'save')).toEqual([]);
+    expect(service.openWorldPath()).toBe('C:/Gothic/OldWorld.zen');
+    service.close();
+  });
+
+  test('a save queued behind a slow one is refused when another world opens meanwhile', async () => {
+    const { worker, service } = await openedService();
+    const world = service.openWorldId();
+
+    const first = service.saveWorld(OPEN.worldPath, world);
+    const second = service.saveWorld(OPEN.worldPath, world);
+    void second.catch(() => undefined);
+    await tick();
+    const reopened = service.openWorld({ ...OPEN, worldPath: 'C:/Gothic/OldWorld.zen' });
+
+    worker.replyLast('save', null);
+    await expect(first).resolves.toBeUndefined();
+    worker.replyLast('open', { ...SUMMARY, worldPath: 'C:/Gothic/OldWorld.zen' });
+    await reopened;
+
+    await expect(second).rejects.toThrow(/no longer open|no world is open/i);
+    expect(worker.sent.filter((m) => m.op === 'save')).toHaveLength(1);
+    service.close();
   });
 
   test('saving before a world is open is refused, not queued', async () => {

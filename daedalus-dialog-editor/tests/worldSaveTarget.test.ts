@@ -73,6 +73,10 @@ jest.mock('../src/main/services/WorldService', () => ({
       if (opened === null) throw new Error('No world is open');
       return opened;
     };
+    openWorldId = () => {
+      this.openWorldPath();
+      return 1;
+    };
     close = () => undefined;
   },
 }));

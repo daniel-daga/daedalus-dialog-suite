@@ -1177,9 +1177,12 @@ export function setupIpcHandlers() {
   // message worth showing, so it is passed through rather than replaced.
   ipcMain.handle('world:save', () =>
     guardIpc('world:save', 'Failed to save the world', async () => {
+      // Read together: the save is refused if another world is open by the
+      // time it runs, rather than written over this one's file (#575).
+      const worldId = worldService.openWorldId();
       const targetPath = worldService.openWorldPath();
       await pathValidator.validatePathResolved(targetPath, { write: true });
-      await worldService.saveWorld(targetPath);
+      await worldService.saveWorld(targetPath, worldId);
     }, true));
 
   // Save As (#367). Main shows the dialog and names the target, for the reason
@@ -1188,6 +1191,7 @@ export function setupIpcHandlers() {
   // opened one is — the file and its sidecar, not the folder.
   ipcMain.handle('world:saveAs', () =>
     guardIpc('world:saveAs', 'Failed to save the world', async () => {
+      const worldId = worldService.openWorldId();
       const openPath = worldService.openWorldPath();
       const result = await dialog.showSaveDialog({
         title: 'Save world as',
@@ -1200,7 +1204,7 @@ export function setupIpcHandlers() {
         ? `${result.filePath}.zen` : result.filePath;
       allowWorldFile(targetPath);
       await pathValidator.validatePathResolved(targetPath, { write: true });
-      await worldService.saveWorldAs(targetPath);
+      await worldService.saveWorldAs(targetPath, worldId);
       // After the world is written, and best-effort: the world is saved and
       // open under its new name either way, and a missing folder grouping is
       // not worth reporting the save as failed.
