@@ -253,7 +253,9 @@ A bind-pose preview beside the form, reusing `VisualPreviewScene` (#298).
   fallback. A missing slot, an item the project does not define and an item
   with no `visual` are each named and left undrawn; nothing falls back to the
   hand. The flag → slot mapping is the engine's `EquipWeapon` as its node
-  names describe it, not an in-game capture.
+  names describe it, not an in-game capture. The item meshes hang from their
+  slots with no offset of their own; the maintainer accepts the fit from an
+  in-app look (2026-12-08), as for the head.
 - **The panel**, `NpcVisualPreview`, sits in a sticky column beside the form
   and follows unsaved edits (`withEdits` applies the form's pending edits in
   memory, where the writer would put them, since statement order is what the
@@ -291,11 +293,6 @@ the preview is not claimed as an exact engine reproduction.
   left. Restoring it is the resolver reading the call again and
   `npcBodyRequest` passing it on; `zen-world`'s `NpcBodyRequest.fatness` and
   the main-process validator still accept it.
-- **The sheathed weapon's fit is unwitnessed (#536).** Slot names and
-  transforms are retail (`HUMANS.MDH`); what is not is whether the item mesh
-  hangs from the slot without an offset of its own. The check is one in-app
-  look against a standing NPC in the game, with a one-handed sword and a bow:
-  sword at the hip, bow on the back. Only the maintainer judges it.
 - **Animation (#311):** selecting “Scrub idle animation” loads the `S_IDLE`
   `.MAN` referenced by the model's `.MDS` script and samples its frames through
   the existing skinning path. The normalized frame slider and native fixture
