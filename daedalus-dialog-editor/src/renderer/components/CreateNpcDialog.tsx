@@ -118,10 +118,16 @@ const CreateNpcDialog: React.FC<CreateNpcDialogProps> = ({ initialTemplate, onCl
         copyEdits({ name, guild, id: Number(id) }),
       );
       await window.editorAPI.writeFile(shownFilePath, `${copy}\n`);
-      addNpcToIndex(instance, shownFilePath);
       // The watcher suppresses the editor's own writes, so index the file the
       // way it would a dropped-in one — which also writes its EXIT dialog (#141).
-      await handleFileAdded(shownFilePath, useProjectStore.getState());
+      // A file the SRC lists leave out is not part of the project (#577): it
+      // is reported, and there is no NPC to list or open.
+      const indexed = await handleFileAdded(shownFilePath, useProjectStore.getState(), { createdByEditor: true });
+      if (!indexed) {
+        onClose();
+        return;
+      }
+      addNpcToIndex(instance, shownFilePath);
       onCreated(instance);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

@@ -150,6 +150,67 @@ describe('SRC-backed project indexing (#559)', () => {
     });
   });
 
+  describe('lists the engine reaches from its roots (#577)', () => {
+    let warn: jest.SpyInstance;
+    beforeEach(() => { warn = jest.spyOn(console, 'warn').mockImplementation(() => {}); });
+    afterEach(() => { warn.mockRestore(); });
+
+    it('ignores a list no root names, and says so', async () => {
+      write('Content/Gothic.src', 'Story\\Live.d\n');
+      const live = write('Content/Story/Live.d', 'func void Live() {};');
+      write('Content/Backup/Gothic_backup.src', 'Old.d\n');
+      write('Content/Backup/Old.d', 'func void Old() {};');
+      const index = await new ProjectService().buildProjectIndex(root);
+      expect(index.allFiles).toEqual([live]);
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/Gothic_backup\.src.*no compilation root/));
+    });
+
+    it('follows a nested list from a root, and the system roots beside Gothic.src', async () => {
+      write('Content/Gothic.src', 'Story\\Story.src\n');
+      write('Content/Story/Story.src', 'Live.d\n');
+      const live = write('Content/Story/Live.d', 'func void Live() {};');
+      write('System/Camera.src', 'Camera\\*.d\n');
+      const camera = write('System/Camera/Cam.d', 'func void Cam() {};');
+      write('System/Unused.d', 'func void Unused() {};');
+      const index = await new ProjectService().buildProjectIndex(root);
+      expect(index.allFiles).toEqual([live, camera].sort());
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('keeps the union of every list when none of them is a known root', async () => {
+      // A mod that renamed its content root ([FILES] Game= in its .ini): the
+      // editor cannot tell which list the engine starts from, and an unknown
+      // root must not hide scripts.
+      write('Content/MyMod.src', 'Story\\Live.d\n');
+      const live = write('Content/Story/Live.d', 'func void Live() {};');
+      write('Content/Extra/Extra.src', 'More.d\n');
+      const more = write('Content/Extra/More.d', 'func void More() {};');
+      write('Content/Unlisted.d', 'func void Unlisted() {};');
+      const index = await new ProjectService().buildProjectIndex(root);
+      expect(index.allFiles).toEqual([live, more].sort());
+    });
+  });
+
+  it('indexes every script under a list it cannot read (#569, #577)', async () => {
+    const { resolveSourceMembership } = await import('../src/main/utils/sourceFiles');
+    const list = write('Content/Gothic.src', 'Story\\Live.d\n');
+    const files = ['Content/Story/Live.d', 'Content/Unlisted.d', 'Outside.d'].map(name => write(name, ''));
+    const readFile = fs.promises.readFile;
+    const spy = jest.spyOn(fs.promises, 'readFile').mockImplementation((async (file: fs.PathLike, ...rest: unknown[]) => {
+      if (String(file) === list) throw new Error('EACCES: permission denied');
+      return (readFile as (...args: unknown[]) => Promise<Buffer>)(file, ...rest);
+    }) as typeof fs.promises.readFile);
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const isSource = await resolveSourceMembership(root, files, [list]);
+      expect(files.filter(isSource)).toEqual(files);
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/cannot read the SRC list.*EACCES/));
+    } finally {
+      spy.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
   describe('one walk, one lookup per literal entry (#573)', () => {
     it('reads each directory once and reports an outside link once', async () => {
       write('Content/Gothic.src', 'Story\\*.d\n');

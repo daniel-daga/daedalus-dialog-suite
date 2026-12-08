@@ -167,6 +167,8 @@ interface ProjectActions {
    *  the active project against it and this adopts what comes back. */
   changeGothicInstall: (choose: boolean) => Promise<void>;
   dismissProjectWarning: (resolvedPath: string) => void;
+  /** Say that a script the editor just wrote is left out by the SRC lists (#577). */
+  reportUncompiledScript: (filePath: string) => void;
 
   // Start background ingestion of all files
   startBackgroundIngestion: () => void;
@@ -761,6 +763,22 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     }));
   },
 
+  reportUncompiledScript: (filePath: string) => {
+    const name = filePath.split(/[\\/]/).pop() || filePath;
+    set((state) => ({
+      projectWarnings: [
+        ...state.projectWarnings.filter((warning) => warning.resolvedPath !== filePath),
+        {
+          code: 'script-not-compiled',
+          source: filePath,
+          resolvedPath: filePath,
+          message: `${name} was written, but no .src compilation list includes it, so it is not part of the project. `
+            + 'Add it to a .src list (for example Content\\Gothic.src) and it is picked up.',
+        },
+      ],
+    }));
+  },
+
   startBackgroundIngestion: async () => {
     const { allDialogFiles, questFiles, abortIngestion } = get();
     
@@ -1345,18 +1363,24 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     if (projectSession !== sessionAtStart || get().projectPath !== projectPath) return;
     const fields = indexFields(rawIndex);
     const indexed = new Set([...(fields.allDialogFiles ?? []), ...(fields.questFiles ?? [])]);
+    const npcs = new Set((fields.npcList ?? []).map((npc) => npc.toUpperCase()));
     set((state) => {
+      // An NPC whose file the lists no longer compile is gone from the NPC
+      // list; a selection left pointing at it shows dialogs of nothing (#577).
+      const selection = state.selectedNpc !== null && !npcs.has(state.selectedNpc.toUpperCase())
+        ? { selectedNpc: null }
+        : {};
       // Only files the previous index held are forgotten: a model cached for a
       // file opened from outside it is not the index's to drop.
       const left = [...state.allDialogFiles, ...state.questFiles]
         .filter((filePath) => !indexed.has(filePath) && state.parsedFiles.has(filePath));
-      if (left.length === 0) return fields;
+      if (left.length === 0) return { ...fields, ...selection };
       const parsedFiles = new Map(state.parsedFiles);
       for (const filePath of left) {
         parsedFiles.delete(filePath);
         parsedFileRecency.delete(filePath);
       }
-      return { ...fields, parsedFiles, parseGeneration: state.parseGeneration + 1 };
+      return { ...fields, ...selection, parsedFiles, parseGeneration: state.parseGeneration + 1 };
     });
     get().loadAndMergeNpcModels(get().selectedNpc);
     // Files that joined the index have no model yet; ingestion skips the rest.

@@ -63,6 +63,21 @@ describe('ProjectStore - SRC membership (#568)', () => {
     expect(parse).toHaveBeenCalledWith('/p/New.d');
   });
 
+  // #577: a .src edit that drops the selected NPC's file used to leave the
+  // selection pointing at an NPC the list no longer shows.
+  it('clears the selected NPC when it left the index, and keeps one that stayed', async () => {
+    window.editorAPI.parseDialogFile = jest.fn(async (filePath: string) => model(filePath)) as unknown as typeof window.editorAPI.parseDialogFile;
+    window.editorAPI.buildProjectIndex = jest.fn(async () => projectIndex(['/p/Live.d', '/p/New.d'], { NEW: '/p/New.d' }));
+
+    useProjectStore.setState({ selectedNpc: 'Stub' });
+    await useProjectStore.getState().refreshProjectIndex();
+    expect(useProjectStore.getState().selectedNpc).toBeNull();
+
+    useProjectStore.setState({ selectedNpc: 'new' });
+    await useProjectStore.getState().refreshProjectIndex();
+    expect(useProjectStore.getState().selectedNpc).toBe('new');
+  });
+
   it('drops a refresh that finishes after the project was closed', async () => {
     let finish: (index: ProjectIndex) => void = () => undefined;
     window.editorAPI.buildProjectIndex = jest.fn(() => new Promise<ProjectIndex>((resolve) => { finish = resolve; }));

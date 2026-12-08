@@ -171,3 +171,5 @@
 - #575: Closing a world no longer loses a queued save, and a slow request no longer times out the save behind it
 - #576: A parser worker whose reply finds its channel closed no longer crashes
 - #583: The script index and world workers no longer crash when a reply finds their channel closed
+- #577: Only .src lists reachable from Gothic.src or the system lists decide which scripts are indexed
+- #577: A new NPC the .src lists leave out is reported instead of silently missing from the project

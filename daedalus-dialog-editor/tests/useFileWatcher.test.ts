@@ -14,7 +14,7 @@
 
 import { describe, test, expect, beforeEach, jest } from '@jest/globals';
 import { renderHook, act, waitFor } from '@testing-library/react';
-import { useFileWatcher } from '../src/renderer/hooks/useFileWatcher';
+import { handleFileAdded, useFileWatcher } from '../src/renderer/hooks/useFileWatcher';
 import { useProjectStore } from '../src/renderer/store/projectStore';
 import { useFileStore } from '../src/renderer/store/fileStore';
 import type { FileChangeEvent } from '../src/renderer/types/global';
@@ -367,6 +367,26 @@ describe('useFileWatcher — SRC membership (#568)', () => {
     expect(useProjectStore.getState().parsedFiles.has(FILE_A)).toBe(false);
     expect(useProjectStore.getState().dialogIndex.size).toBe(0);
     unmount();
+  });
+
+  // #577: an excluded file the user dropped in is theirs to know about; one the
+  // editor just wrote for them is not, and used to vanish with a console line.
+  test('an excluded file the editor itself created is reported; a dropped-in one is not', async () => {
+    const isProjectSource = jest.spyOn(window.editorAPI, 'isProjectSource').mockResolvedValue(false);
+    try {
+      await handleFileAdded(FILE_A, useProjectStore.getState());
+      expect(useProjectStore.getState().projectWarnings).toEqual([]);
+
+      await handleFileAdded(FILE_B, useProjectStore.getState(), { createdByEditor: true });
+      expect(useProjectStore.getState().projectWarnings).toEqual([expect.objectContaining({
+        code: 'script-not-compiled',
+        resolvedPath: FILE_B,
+        message: expect.stringMatching(/DIA_Other\.d.*\.src/),
+      })]);
+      expect(useProjectStore.getState().allDialogFiles).not.toContain(FILE_B);
+    } finally {
+      isProjectSource.mockRestore();
+    }
   });
 
   test('a changed file the compilation lists exclude does not enter the model cache', async () => {

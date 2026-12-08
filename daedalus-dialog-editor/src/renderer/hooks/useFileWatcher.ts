@@ -129,7 +129,7 @@ function handleFileChange(event: FileChangeEvent): void {
     case 'add':
       // A queued change is subsumed by the add's own parse.
       pendingChangedPaths.delete(filePath);
-      enqueue(() => handleFileAdded(filePath, useProjectStore.getState()));
+      enqueue(async () => { await handleFileAdded(filePath, useProjectStore.getState()); });
       break;
 
     case 'unlink':
@@ -241,20 +241,27 @@ async function flushChangedFiles(): Promise<void> {
  * A new .d file was added to the project — parse and index it. Exported for
  * the editor's own new files (Create NPC), which the watcher suppresses as
  * self-writes.
+ *
+ * Answers whether the file joined the project. `createdByEditor` is for a file
+ * the editor just wrote on the user's behalf: if the SRC lists leave it out it
+ * is reported where the user sees it (#577). A file dropped in from outside is
+ * the user's own, and excluding it stays a console line.
  */
 export async function handleFileAdded(
   filePath: string,
-  projectStore: ReturnType<typeof useProjectStore.getState>
-): Promise<void> {
+  projectStore: ReturnType<typeof useProjectStore.getState>,
+  options: { createdByEditor?: boolean } = {},
+): Promise<boolean> {
   const isCurrent = captureProjectSession();
   // Main decides whether the project's SRC lists compile this file. One they
   // leave out is not part of the project, whoever created it (#568). A failed
   // question is not an exclusion: unknown membership must not hide a file.
   const isSource = await window.editorAPI.isProjectSource(filePath).catch(() => true);
-  if (!isCurrent()) return;
+  if (!isCurrent()) return false;
   if (!isSource) {
     console.warn('[FileWatcher] Not indexing a script the SRC lists exclude:', filePath);
-    return;
+    if (options.createdByEditor) projectStore.reportUncompiledScript(filePath);
+    return false;
   }
 
   // Register the file path in the project
@@ -263,12 +270,12 @@ export async function handleFileAdded(
   // Parse and cache it
   try {
     const semanticModel = await window.editorAPI.parseDialogFile(filePath);
-    if (!isCurrent()) return;
+    if (!isCurrent()) return false;
     injectFilePathIntoSymbols(semanticModel, filePath);
 
     projectStore.updateFileModel(filePath, semanticModel);
     await projectStore.reindexFiles([filePath]);
-    if (!isCurrent()) return;
+    if (!isCurrent()) return false;
 
     // If the file contains dialog metadata, add it to the dialog index
     if (semanticModel.dialogs) {
@@ -290,6 +297,7 @@ export async function handleFileAdded(
   } catch (err) {
     console.error('[FileWatcher] Failed to parse new file:', filePath, err);
   }
+  return true;
 }
 
 /**
@@ -329,7 +337,7 @@ async function autoCreateExitDialogFiles(
     }
     if (!isCurrent()) return;
 
-    await handleFileAdded(plan.filePath, useProjectStore.getState());
+    await handleFileAdded(plan.filePath, useProjectStore.getState(), { createdByEditor: true });
   }
 }
 

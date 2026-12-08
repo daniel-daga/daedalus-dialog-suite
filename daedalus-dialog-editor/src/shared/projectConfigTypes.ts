@@ -23,7 +23,9 @@ export interface GothicProjectFileV1 {
 }
 
 export interface ProjectConfigWarning {
-  code: 'asset-source-unavailable' | 'gmbt-project-dir-unavailable' | 'gothic-install-unavailable';
+  code: 'asset-source-unavailable' | 'gmbt-project-dir-unavailable' | 'gothic-install-unavailable'
+    /** A script the editor wrote that no SRC list compiles (#577). */
+    | 'script-not-compiled';
   source: string;
   resolvedPath: string;
   message: string;

@@ -65,12 +65,23 @@ registered natively; these reference stubs are not their implementations.
 Do not infer compiler legality from a declaration's presence in the script
 directory, or downgrade all function duplicates based on this reference file.
 
-Project indexing respects discovered `.src` lists (#559): it indexes the union
-of their `.d` entries, with case-insensitive paths, `*`/`?` wildcards, comments,
-and entries relative to each list's directory (including nested lists).
-All discovered lists are potential entry points; there is no active-game/parser
-selection. Files outside any list's directory subtree retain folder-scan
-behavior, as do projects without lists. Non-source entries such as the MDK's
+Project indexing respects discovered `.src` lists (#559): it indexes the `.d`
+entries of the lists the engine compiles, with case-insensitive paths, `*`/`?`
+wildcards, comments, and entries relative to each list's directory, a nested
+list's relative to its own (assumed; #584).
+**Which lists count (#577, maintainer's decision 2026-12-08):** the roots are
+the lists named `Gothic.src`, `Menu.src`, `Camera.src`, `Fight.src`,
+`Music.src`, `SFX.src`, `VisualFX.src` and `ParticleFX.src`, wherever they are
+in the tree, and a list counts when a root reaches it through nested `.src`
+entries. A list no root reaches — a backup, a leftover — names nothing, and a
+warning says so; its folder is still governed, so its scripts stay out unless a
+reached list names them. A nested entry that is a wildcard is not followed.
+**With no root-named list in the project, every list is an entry point** and
+their union counts, as before #577: a mod can rename its content root with
+`[FILES] Game=` in its `.ini`, which is not read, and a root the editor cannot
+identify must not hide scripts. The one misreading left is a mod that renamed
+its root *and* still carries a `Gothic.src`. Files outside any list's directory
+subtree retain folder-scan behavior, as do projects without lists. Non-source entries such as the MDK's
 `_INTERN\SCRIPTBIN` header are ignored. Missing explicit `.d` entries are logged
 without undoing membership: a missing script cannot include other scripts.
 A list governs its directory subtree, and a list whose membership is unknown
@@ -81,7 +92,7 @@ list also distrusts the folder it would have governed. A `.d` entry outside the
 project is skipped with a warning instead: it can only name files the project
 does not hold, so dropping it hides nothing. A leading `\` or `/` is read as
 relative to the list's directory, on the understanding that the engine appends
-the entry to that directory; this is not verified against an engine, and it is
+the entry to that directory; this is not verified against an engine (#584), and it is
 the reading that indexes more rather than less. Empty wildcard matches are
 allowed.
 This filters metadata, background ingestion and project diagnostics together;
@@ -94,7 +105,21 @@ appears asks `project:isProjectSource` before it is registered. Unknown is
 included: before a build, or outside the indexed folder. The watcher also
 watches `.src` files; a change to one makes the renderer take the whole index
 again (`refreshProjectIndex`), which drops the models of files that left it and
-ingests the ones that joined, without closing open files.
+ingests the ones that joined, without closing open files, and clears the NPC
+selection when the selected NPC left the NPC list (#577).
+
+A file the editor writes itself — Create NPC, the EXIT dialog it adds (#141) —
+where the lists leave it out is reported with a dismissible warning
+(`projectStore.reportUncompiledScript`, code `script-not-compiled`) instead of
+vanishing with a console line, and Create NPC then neither lists nor opens the
+NPC. A file dropped in from outside stays a console line: it is the user's own.
+
+Known, accepted limits (#577): membership follows the lists as of the last
+build, so a `.src` edit takes the watcher's ~250 ms debounce plus an index
+build before it applies. A file replaced by a link to outside the project with
+no `unlink` event keeps its cached verdict; `PathValidationService` still
+refuses the read, so nothing outside the project is opened. Windows junctions
+rely on Node reporting them as symbolic links, which is untested on Windows.
 
 ## Reference, hydration and export ownership
 

@@ -217,6 +217,28 @@ test.describe('NPC editor', () => {
   // createRowTabHandlers). "Copy of" gets the same combo-box fix as every
   // other autocomplete field: its options show the moment it receives focus,
   // by keyboard or otherwise.
+  // #577: the .src lists decide what the engine compiles. A file the editor
+  // writes where they leave it out is not part of the project, and says so.
+  test('a new NPC the compilation lists leave out is reported, not silently dropped', async ({ page }) => {
+    await page.evaluate(() => {
+      const api = (window as unknown as { editorAPI: { isProjectSource: (path: string) => Promise<boolean> } }).editorAPI;
+      api.isProjectSource = async (path) => !path.includes('BAU_902_Gerd');
+    });
+    await page.getByRole('button', { name: 'New NPC' }).click();
+    const create = page.getByRole('dialog', { name: 'New NPC' });
+    await create.getByLabel('Instance').fill('BAU_902_Gerd');
+    await create.getByLabel('Name', { exact: true }).fill('Gerd');
+    await create.getByRole('button', { name: 'Create' }).click();
+    await expect(create).toBeHidden();
+
+    const warning = page.getByRole('alert').filter({ hasText: 'BAU_902_Gerd.d' });
+    await expect(warning).toContainText('.src');
+    // Not part of the project, so no EXIT dialog was written for it either.
+    expect(await page.evaluate(() => localStorage.getItem('mockapi_file_project/NPC/DIA_BAU_902_Gerd.d'))).toBeNull();
+    await warning.getByRole('button', { name: /close/i }).click();
+    await expect(warning).toBeHidden();
+  });
+
   test('the Copy of field opens its options on focus alone, not just on click', async ({ page }) => {
     await page.getByRole('button', { name: 'New NPC' }).click();
     const create = page.getByRole('dialog', { name: 'New NPC' });
