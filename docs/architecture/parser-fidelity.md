@@ -68,7 +68,7 @@ directory, or downgrade all function duplicates based on this reference file.
 Project indexing respects discovered `.src` lists (#559): it indexes the `.d`
 entries of the lists the engine compiles, with case-insensitive paths, `*`/`?`
 wildcards, comments, and entries relative to each list's directory, a nested
-list's relative to its own (assumed; #584).
+list's relative to its own folder, not the root list's (engine-witnessed, #584).
 **Which lists count (#577, maintainer's decision 2026-12-08):** the roots are
 the lists named `Gothic.src`, `Menu.src`, `Camera.src`, `Fight.src`,
 `Music.src`, `SFX.src`, `VisualFX.src` and `ParticleFX.src`, wherever they are
@@ -91,10 +91,16 @@ names a nested `.src` that is missing or outside the project. A missing nested
 list also distrusts the folder it would have governed. A `.d` entry outside the
 project is skipped with a warning instead: it can only name files the project
 does not hold, so dropping it hides nothing. A leading `\` or `/` is read as
-relative to the list's directory, on the understanding that the engine appends
-the entry to that directory; this is not verified against an engine (#584), and it is
-the reading that indexes more rather than less. Empty wildcard matches are
-allowed.
+relative to the list's directory, because the engine appends the entry to that
+directory as a string. **Witnessed 2026-12-08 (#584)** with a `-zreparse` of a
+probe mod on Gothic II 2.6 + SystemPack: a root list in `Content\PROBE584\`
+naming `\PROBE584_A.d` parsed `CONTENT\PROBE584\\PROBE584_A.D` (zSpy, doubled
+separator), with candidates also placed relative to `Content`, `Scripts`,
+`_work\Data`, `_work`, the game root and `System`. Only the list-relative
+constant reached the `.DAT`. Its nested `SUB\NESTED.SRC` naming `PROBE584_B.d`
+took `SUB\PROBE584_B.d` over the root list's folder, `Content` and `Scripts`.
+Only `\` was probed; `/` is read the same way, which is unwitnessed.
+Empty wildcard matches are allowed.
 This filters metadata, background ingestion and project diagnostics together;
 it does not relax parser validation or saving of directly opened files.
 The main process keeps the decision of the last index build

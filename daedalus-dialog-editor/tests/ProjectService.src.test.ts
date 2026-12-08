@@ -129,7 +129,7 @@ describe('SRC-backed project indexing (#559)', () => {
       expect(index.allFiles).toEqual([content, maybeExtra, menu].sort());
     });
 
-    it('reads a leading separator as relative to the list, as the engine concatenates paths', async () => {
+    it('reads a leading separator as relative to the list, as the engine concatenates paths (#584)', async () => {
       write('Content/Gothic.src', '\\Story\\Live.d\n/Story/Other.d\n');
       const live = write('Content/Story/Live.d', 'func void Live() {};');
       const other = write('Content/Story/Other.d', 'func void Other() {};');
@@ -169,6 +169,9 @@ describe('SRC-backed project indexing (#559)', () => {
       write('Content/Gothic.src', 'Story\\Story.src\n');
       write('Content/Story/Story.src', 'Live.d\n');
       const live = write('Content/Story/Live.d', 'func void Live() {};');
+      // Beside the root list: the engine resolves a nested list's entries
+      // against the nested list's own folder (#584).
+      write('Content/Live.d', 'func void Live() {};');
       write('System/Camera.src', 'Camera\\*.d\n');
       const camera = write('System/Camera/Cam.d', 'func void Cam() {};');
       write('System/Unused.d', 'func void Unused() {};');

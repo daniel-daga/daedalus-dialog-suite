@@ -75,8 +75,8 @@ export async function resolveSourceMembership(
       if (!/\.(d|src)$/i.test(entry)) continue;
       const isList = /\.src$/i.test(entry);
       // The engine appends an entry to the list's directory, so a leading
-      // separator still names a path below it; `path.resolve` would read it
-      // as the drive root.
+      // separator still names a path below it (witnessed, #584);
+      // `path.resolve` would read it as the drive root.
       const relative = entry.replace(/^[\\/]+/, '').replace(/[\\/]/g, path.sep);
       const absolute = path.resolve(listDir, relative);
       if (!isPathInside(rootPath, absolute)) {
