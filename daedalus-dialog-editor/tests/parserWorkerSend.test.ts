@@ -25,7 +25,13 @@ const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
 /** Load the worker with `send` as its IPC channel and return its `message` listener. */
 function loadWorker(send: (reply: Reply) => void): Listener {
   const before = new Set(process.listeners('message'));
-  process.send = send as unknown as typeof process.send;
+  // Called the way the worker calls Node's: a synchronous throw is a clone
+  // failure; anything else is sent, and the callback says so.
+  process.send = ((reply: Reply, _handle: unknown, _options: unknown, callback?: (error: Error | null) => void) => {
+    send(reply);
+    callback?.(null);
+    return true;
+  }) as unknown as typeof process.send;
   jest.isolateModules(() => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded for its side effect, after process.send is stubbed
     require('../src/main/workers/parser.worker');

@@ -186,6 +186,14 @@ What the boundary costs and what it required:
 - **`serialization: 'advanced'`** — the V8 structured-clone serializer, so a
   semantic model crosses the boundary with the fidelity `postMessage` gave it.
   The default JSON serializer would flatten cycles, Maps and Sets.
+- **A reply can fail two ways**, and a worker must survive both. Structured
+  clone throws synchronously inside `process.send` for a value it cannot
+  serialise (#571); a send on a channel that has closed does not throw, but
+  without a callback emits `'error'` on `process` — an uncaught exception that
+  ends the child (#576). `parser.worker` sends with a callback and answers the
+  first with an `{ id, error }` reply; `parserWorkerSend.fork.test.ts` drives
+  both through a real fork (`tsx`-loaded, with one harness seam). The metadata
+  and zenkit workers still send bare (#583).
 - **`--max-old-space-size=512`** replaces `resourceLimits`. Runaway memory now
   aborts the child rather than raising a catchable `ERR_WORKER_OUT_OF_MEMORY`;
   an abort is a death like any other.
