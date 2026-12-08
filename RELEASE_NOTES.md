@@ -168,5 +168,5 @@
 - #572: Watching a large project no longer resolves every file's real path on the main process
 - #574: Problems checks a function overload's voice ids, subtitles, KnowsInfo and choices
 - #574: Renaming a choice target that has an overload is refused, and the refused name is put back
-- #575: Closing a world no longer loses a save waiting behind another request, and a slow request no longer runs a save out of time
+- #575: Closing a world no longer loses a queued save, and a slow request no longer times out the save behind it
 - #576: A parser worker whose reply finds its channel closed no longer crashes
