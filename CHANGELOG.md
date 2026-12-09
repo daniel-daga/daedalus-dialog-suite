@@ -4,6 +4,18 @@ What each published Windows build changed, newest first. Build Windows adds a
 build here when it publishes it; write new notes in `RELEASE_NOTES.md`, not here.
 Builds before 31 had no release notes.
 
+## Build 48 — 2026-12-09
+
+- #537: Replace world mesh checks a re-exported .3DS, compiles it and hands it to Spacer, then reopens the world
+- #537: Editing a light says the game keeps the last light bake until Spacer compiles light again
+- #536: The NPC preview sheathes melee, two-handed, bow and crossbow weapons where the game does
+- #575: Closing a world no longer loses a queued save, and a slow request no longer times out the save behind it
+- #576: A parser worker whose reply finds its channel closed no longer crashes
+- #583: The script index and world workers no longer crash when a reply finds their channel closed
+- #577: Only .src lists reachable from Gothic.src or the system lists decide which scripts are indexed
+- #577: A new NPC the .src lists leave out is reported instead of silently missing from the project
+- #419: "Replace mesh…" in the Assets panel imports a .3DS into the GMBT project, compiles it and gives it to the selected VOBs
+
 ## Build 47 — 2026-11-18
 
 - #581: World editor lists the project's worlds before one is open, so opening a world is one click
