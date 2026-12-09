@@ -46,6 +46,18 @@ const nextReply = (worker: ChildProcess) => new Promise<Record<string, unknown>>
   worker.on('message', onMessage);
 });
 
+/**
+ * Close the channel from this side, and resolve once it is really closed.
+ * `disconnect()` only marks it: Node closes the pipe on a later tick (or after
+ * a message being read), and emits `'disconnect'` right after. A request
+ * released before then can send its reply into the still-open pipe, where it
+ * is delivered rather than refused, and the closed-channel path never runs.
+ */
+const closeChannel = (worker: ChildProcess) => new Promise<void>((resolve) => {
+  worker.once('disconnect', () => resolve());
+  worker.disconnect();
+});
+
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-replies-')); });
 afterEach(() => {
   if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
@@ -78,7 +90,7 @@ describe('metadata worker replies through a real fork (#583)', () => {
 
     worker.send({ id: 'c1', filePath: file });
     await started;
-    worker.disconnect();
+    await closeChannel(worker);
     fs.writeFileSync(`${file}.go`, '');
 
     await expect(exited).resolves.toEqual({ code: 0, signal: null });
@@ -109,7 +121,7 @@ describe('zenkit worker replies through a real fork (#583)', () => {
 
     worker.send({ id: 'c1', op: 'mountAssets', payload: { assetSources: [`hold:${gate}`] } });
     await started;
-    worker.disconnect();
+    await closeChannel(worker);
     fs.writeFileSync(gate, '');
 
     await expect(exited).resolves.toEqual({ code: 0, signal: null });

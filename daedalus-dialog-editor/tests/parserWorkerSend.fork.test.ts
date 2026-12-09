@@ -38,6 +38,18 @@ function forkWorker(): { child: ChildProcess; exited: Promise<{ code: number | n
   return { child: forked, exited, stderr: () => stderr };
 }
 
+/**
+ * Close the channel from this side, and resolve once it is really closed.
+ * `disconnect()` only marks it: Node closes the pipe on a later tick (or after
+ * a message being read), and emits `'disconnect'` right after. A request
+ * released before then can send its reply into the still-open pipe, where it
+ * is delivered rather than refused, and the closed-channel path never runs.
+ */
+const closeChannel = (worker: ChildProcess) => new Promise<void>((resolve) => {
+  worker.once('disconnect', () => resolve());
+  worker.disconnect();
+});
+
 const generate = (id: string, model: Record<string, unknown>) => ({ id, op: 'generate', model, settings: {} });
 
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'parser-send-')); });
@@ -73,7 +85,7 @@ describe('parser worker replies through a real fork (#576)', () => {
 
     worker.send(generate('c1', { __harness: 'hold', gate }));
     await started;
-    worker.disconnect();
+    await closeChannel(worker);
     fs.writeFileSync(gate, '');
 
     // With nothing left to do the worker ends on its own — cleanly. An
